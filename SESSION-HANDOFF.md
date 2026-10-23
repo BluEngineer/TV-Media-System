@@ -1,0 +1,187 @@
+# Session handoff (2026-10-23)
+
+For the next Claude session picking up this project. Read this first, then `README.md`.
+
+The original brief is `C:\Users\Bas\Downloads\HANDOFF.md` (owner's copy, outside the repo). If you can't read it there, ask Bas to copy it into the project folder. It describes milestones M0–M10, and section numbers (§5.12 etc.) in code comments refer to it.
+
+## The project in one paragraph
+
+TV OS is a custom TV front end for a Windows media PC: a Dell OptiPlex 3060 with UHD 630 graphics, driving a Samsung PH55 signage panel over MDC (TCP 1515). It consists of:
+- an **agent** (Node, Fastify + WebSocket on :8420) that owns all state and talks to Windows and the panel;
+- an **Electron shell** (the TV UI);
+- a **phone PWA** remote;
+- **Advanced Settings** (a web admin);
+- a **watchdog** (user-session supervisor + Windows service).
+
+All of it lives in one npm-workspaces monorepo at `C:\Users\Bas\Documents\CODE\TV Media System`. Development happens on Bas's own PC (not the OptiPlex), against a built-in mock panel and sample data.
+
+## Status
+
+Commits so far, all on `main`:
+
+| Commit | What |
+|---|---|
+| `223f37f` | First version: agent, MDC + mock panel, TV shell, phone PWA, Advanced Settings, watchdog (M0–M9 broad) |
+| `f76b985` | Decor/ambient mode, Wallpaper Engine import, phone + Spotify additions, `setup-media-pc.ps1` |
+| `24f4ccc` | `dev.cmd` launcher |
+| `f4a21a9` | Mouse control on the TV, Start/Stop shortcuts, phone app mode, pairing fixes |
+
+- `npm run check` passes: typecheck, svelte-check (0 errors in ui/shell/phone/admin), 20/20 unit tests.
+- `npm run build` passes.
+- The working tree was clean at handoff.
+- TV OS was **stopped** at handoff. Start it with the **Start TV** desktop shortcut.
+
+### Built (everything in the brief except the items under "Not built")
+
+- **Launcher**: hero, app row and Continue watching, plus Media / Photos / Decor tabs.
+  - Tile menu: Open, Close, Move, Hide, Change art.
+  - Controller hints. Resolution-independent: rem = 16 × height/1080, verified ×2 at 4K.
+- **Quick panel**, shared by TV and phone: panel power/input, presets, backlight, blue-light filter, audio, sleep timer.
+- **MDC**: command queue with coalescing and reconnect, plus a mock panel server.
+- **Spotify Now Playing**:
+  - Art-colour blobs and seek.
+  - Muted music-video background found with yt-dlp. Format: never AV1, and direct HTTPS only, because Electron can't play YouTube's HLS.
+  - Connect transfer ("Play on this TV") and a desktop-app keeper.
+- **YouTube TV window** with now-playing + remote control; Twitch embed; Stremio deep links; Moonlight games.
+- **Decor (ambient) mode**:
+  - Starts on idle or on request.
+  - Rules on time, sun, weekday, weather, season and holidays; scenes and playlists; picture-preset swap.
+  - Wallpapers: video, web (sandboxed iframe), image, photo slideshow, built-ins, uploads, URLs, folders, and Wallpaper Engine import (video + web only).
+  - Decor Studio in Advanced Settings.
+- **Phone PWA**:
+  - Tabs: Remote, Touch (trackpad + keyboard), Quick, Apps/Drop, More.
+  - More has a Wake button, an install prompt over HTTPS, and full screen on first tap over http.
+  - Web Share Target.
+- **Advanced Settings**, 14 sections: General, Apps & art, Picture presets, Display link, Audio, Blue light, Decor Studio, Schedules, Integrations, Media (NAS), Remote & guests, Health & alerts, Backups, Logs.
+- **Mouse + keyboard on the TV** (for testing and TeamViewer):
+  - Click selects; resting the pointer focuses; right-click = Back (tile menu on a tile); the mouse back button = Back.
+  - An on-screen Back button appears while the mouse moves.
+  - F1 = Home everywhere, F2 = Quick, F10 = tile menu.
+- **Start TV / Stop TV** shortcuts (desktop + Start menu) → `scripts/tv.mjs`.
+- **`scripts/setup-media-pc.ps1`**: one-shot OptiPlex setup. Parse-checked, never run.
+
+### Not built (owner said later / skip)
+
+- NAS direct connection. "Skip server for now"; Media uses local/mapped folders.
+- Push alerts for the watchdog ("leave watchdog alerts for now").
+- Themes beyond the accent colour.
+- M10: the actual deployment on the OptiPlex.
+
+### Not verified (needs the real setup)
+
+- The PH55's MDC codes. Mock only so far; the list is in README "Verify on the real hardware".
+- A real Wallpaper Engine install (not installed yet; tested with fake folders).
+- Real Spotify / Twitch accounts (only sample data so far).
+- Moonlight, phone Wake, Share Target over HTTPS.
+- DualSense/DualShock in practice; Bas has a DualShock 4.
+- F1 and the mouse back button inside the YouTube window.
+- On the media PC: the Start/Stop flag path with the installed supervisor + watchdog service.
+
+### Open question to Bas when the session ended
+
+"Set up Tailscale on this PC to test the installed phone app?" (unanswered).
+- Tailscale is **not installed** on the dev PC.
+- Chrome only installs the PWA (no browser bars) from https. That is the thing Bas wants: "fullscreen like a real app".
+- Installing it means winget-installing Tailscale, Bas signing in to Tailscale themselves, then `tailscale serve --bg 8420`, plus the Tailscale app on their Android phone.
+
+## How Bas works (preferences)
+
+- Wants big chunks built **without interruptions or questions** while away, then reviews and iterates. Don't use AskUserQuestion mid-build; Bas rejected it before. Pick sensible defaults and list them afterwards.
+- Plain language in answers; Bas is not a developer by trade. Explain the why, briefly.
+- Phone: **Android + Chrome**. Controller: **PlayStation** (DualShock 4 now, DualSense planned).
+- Maintains the media PC over **TeamViewer**, so mouse + keyboard must always work.
+- Dislikes the browser UI around the phone remote; wants it to feel like a real app.
+- Wants a fixed address for the phone link. The advice given: a DHCP reservation in the router, plus the Tailscale name.
+- Earlier choices:
+  - Svelte 5;
+  - one Audio block in the Quick panel;
+  - Advanced Settings reachable from a menu, "slightly hidden" (the small "Advanced" link at the bottom of the Quick panel, and TV Settings).
+- Git identity for commits: `-c user.name="Bas" -c user.email="36230933+BluEngineer@users.noreply.github.com"`.
+
+## Environment gotchas on the dev PC
+
+- **PATH**: Claude's PowerShell (and the app's terminal tabs) still had the PATH from before Node was installed. Prefix commands with:
+  `$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User");`
+- **Script policy**: PowerShell blocks `npm.ps1` for Bas (execution policy Restricted). The `.cmd` launchers (`dev.cmd`, `Start TV.cmd`, `Stop TV.cmd`) avoid it, and so does `npm.cmd`.
+- Windows PowerShell 5.1:
+  - no `&&`;
+  - empty-string arguments to native commands are dropped;
+  - `git commit -F -` with a here-string doesn't work, so write the message to a file and use `-F file`.
+- `csc.exe` fails with "Cannot create temporary file" for long output paths. Use a short path such as `.data\test-fixtures\x.exe`.
+- **Stremio is installed on the dev PC.** A test key press on "Resume" launched it once, and later remote keys then went into Stremio via SendInput (by design: keys go to the foreground app). Open screens through `app.launch` messages, not blind key sequences.
+- The LAN IP of the dev PC is `192.168.2.72`. The firewall allows Node on the (Public) network.
+- **Dev mode trusts loopback** as owner (`?as=shell|owner|guest`). To test as a real phone, call `http://192.168.2.72:8420` instead of `127.0.0.1`.
+- The app's browser pane doesn't render iframes (web wallpapers look grey there). Electron renders them fine.
+
+## Running and testing
+
+- **Start/stop**: the Start TV / Stop TV shortcuts. On the dev PC they run `scripts/dev.mjs` hidden, with its log at `.data\logs\dev-console.log` and PID in `.data\dev.pid`. Alternatively run `dev.cmd`, which shows the same in a window. Don't run two agents at once (port 8420).
+- **Dev data** lives in `.data/` (gitignored). It holds config, decor setup, and the music-video cache; it is not a copy of the media PC's data. Demo decor is set up there:
+  - scenes: Calm colours, Big clock, Evening mix;
+  - rules: Late night, Golden hour and evening.
+
+**Test helpers** in `.data/test-fixtures/` (gitignored, local only), all run with `node`:
+
+| Script | Does |
+|---|---|
+| `state.mjs nowPlaying.musicVideo` | Prints a slice of the agent state |
+| `send.mjs '{"t":"app.launch","appId":"spotify"}'` | Sends one WS message and prints the reply |
+| `keys.mjs "down right ok wait2000" capture` | Remote keys, then a screenshot of the TV to `.data\captures\tv.jpg` (via POST `/api/tv/capture`) |
+| `cdp.mjs "<js>"` | Evaluates JS in the Electron TV page. Needs Electron started with `--remote-debugging-port=9223`; it isn't by default |
+| `pair-test.mjs` | Pairs two fake phones, checks both, unpairs both through the LAN address |
+| `decor-test.mjs`, `demo-decor.mjs` | Decor API test, demo setup |
+
+The same folder holds fake Wallpaper Engine folders (`we/111` video, `we/222` web, `we/333` scene) and `upload-test.mp4`.
+
+To capture the Electron TV: `node .data/test-fixtures/keys.mjs "wait100" capture`, then read `.data/captures/tv.jpg`.
+
+## Architecture map (where things are)
+
+- `packages/shared`:
+  - `state.ts`: the `TvState` model;
+  - `protocol.ts`: WS messages with a `t` discriminator, and `ShellCommand`s;
+  - `patch.ts`: JSON merge patches. They keep identity of untouched branches;
+  - `decor.ts`, `apps.ts`, presets, colour maths.
+- `packages/agent/src`:
+  - `main.ts` wires every service onto `ctx`;
+  - `hub.ts` (StateHub) and `server/ws.ts`, `server/commands.ts` (message handlers), `server/http.ts` (REST + static);
+  - `auth.ts`: pairing codes; tokens stored as SHA-256; owner devices never expire, guests do;
+  - `server/http-auth.ts`: Bearer / `tvos` cookie / `?token=`. The cookie lasts 400 days and is renewed on every `/api/session`;
+  - `services/*`: one per feature (panel, audio, night, apps, foreground, controller, tv, decor, wallpapers, spotify, musicvideo, games, …);
+  - `win/ffi.ts` (koffi Win32 calls) and `win/helper.ts`;
+  - `helper/TvosHelper.cs` → `bin/tvos-helper.exe`: audio endpoints, DualSense/DS4 HID, DPAPI. Built with Windows' own `csc.exe`.
+- `packages/ui`:
+  - `focus.ts`: the spatial focus engine. Groups remember their last element; `preferred` entry; layers. Mouse: click runs `onSelect` (and stops propagation so a duplicate `onclick` doesn't fire twice); a 120 ms hover dwell focuses;
+  - `client.ts`: the agent client;
+  - `QuickPanel.svelte` and the shared widgets. On the phone, `focusable` is `enabled: false`.
+- `packages/shell`:
+  - `src/main/main.ts`: Electron main. Launcher window, YouTube window, browser windows, admin window, capture, F1/back handling for child windows;
+  - `preload.ts`: `window.tvos`;
+  - `src/tv/`: the TV renderer. `App.svelte` holds screen stack, dispatch, shell commands; `lib/nav.ts` holds keyboard/mouse/gamepad input; screens and components.
+- `packages/phone`: `App.svelte`, `screens/*`, `lib/appmode.ts` (install/fullscreen), `public/sw.js`, `public/manifest.webmanifest`.
+- `packages/admin`: `App.svelte` and `sections/*`.
+- `packages/watchdog`:
+  - `src/supervisor.ts`: keeps the agent + shell alive; a heartbeat file; stops when `<data>\stopped` exists;
+  - `service/TvosWatchdog.cs`: re-runs the logon task when the heartbeat is stale, unless `stopped` exists.
+- `scripts/`:
+  - `dev.mjs`, `tv.mjs` (start/stop/status), `setup-media-pc.ps1`, `install-autostart.ps1`, `install-service.ps1`, `setup-mdc-nic.ps1`, `make-icons.mjs` (also writes `packages/shell/icon.ico`), `make-shortcuts.ps1`.
+- **Data**: `.data/` in dev; `%ProgramData%\TVOS` in production (or `TVOS_DATA_DIR`).
+
+## Lessons from bugs already fixed
+
+- **Svelte 5 effects:**
+  - Reading `np.something` inside an `$effect` re-runs it on *every* state patch, because the parent object is replaced.
+  - Derive the primitive first (`const streamUrl = $derived(np.musicVideo.streamUrl)`) and depend on that.
+  - This kept the music video at opacity 0 until it was fixed.
+- **yt-dlp** may return HLS (`m3u8`) formats. The format string now requires `[protocol=https]`, falling back to any non-AV1 stream.
+- **Tailscale detection** now only advertises the https address after `/api/health` answers there. Otherwise the pairing QR would point at a dead link.
+- **Fastify** rejects an empty body that is labelled JSON. Send `'{}'`.
+- **Wallpaper Engine** `project.json` files can have a BOM. `readJson` in `services/wallpapers.ts` strips it.
+- **Focusable tiles grow on focus.** Hover-to-focus therefore needs the dwell plus a movement check, otherwise the row oscillates under a still pointer.
+
+## Suggested next steps
+
+1. Bas tests on the dev PC with the Start TV shortcut, the mouse, their phone (pair once) and the DualShock 4. Fix what Bas reports.
+2. Phone as a real app: Tailscale on the dev PC (pending question above), or go straight to the OptiPlex.
+3. M10 on the OptiPlex. Copy the repo (without `node_modules`/`.data`), run `setup-media-pc.ps1 -MdcInterface Ethernet` elevated, then work through the README's "Verify on the real hardware" list.
+4. Later: NAS direct connection, push alerts, themes.
