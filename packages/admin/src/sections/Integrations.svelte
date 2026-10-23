@@ -11,7 +11,7 @@
   }
 
   let { config = $bindable(), s, secrets, reloadSecrets }: Props = $props();
-  const { client, toast } = admin();
+  const { client, toast, save } = admin();
 
   let sgdbKey = $state('');
   let tmdbKey = $state('');
@@ -54,8 +54,11 @@
     stremioPassword = '';
   }
 
-  function spotifyLogin(): void {
-    // Needs the saved client ID; the redirect comes back to /api/spotify/callback.
+  async function spotifyLogin(): Promise<void> {
+    // The login needs the client ID saved and the fake tracks off: one click does both.
+    // The redirect comes back to /api/spotify/callback.
+    config.integrations.spotify.mock = false;
+    await save();
     window.open('/api/spotify/login', '_blank', 'noopener');
   }
 
@@ -88,8 +91,12 @@
           <span class="pill ok">linked</span>
           <button class="abtn" onclick={() => call('/api/spotify/logout', undefined, 'Spotify disconnected')}>Disconnect</button>
         {:else}
-          <button class="abtn primary" disabled={!config.integrations.spotify.clientId || config.integrations.spotify.mock} onclick={spotifyLogin}>Connect Spotify…</button>
-          <span class="muted">Save the client ID first.</span>
+          <button class="abtn primary" disabled={!config.integrations.spotify.clientId?.trim()} onclick={spotifyLogin}>Connect Spotify…</button>
+          <span class="muted">
+            {#if !config.integrations.spotify.clientId?.trim()}Enter the client ID first.
+            {:else if config.integrations.spotify.mock}Turns off the fake tracks, saves, then opens the Spotify login.
+            {:else}Saves, then opens the Spotify login.{/if}
+          </span>
         {/if}
       </div>
     </div>
@@ -175,8 +182,7 @@
       <input id="yd-path" class="w-l mono" bind:value={config.integrations.ytdlp.path} placeholder="auto-detected" />
       <label for="yd-fmt">Format</label>
       <input id="yd-fmt" class="w-l mono" bind:value={config.integrations.ytdlp.format} />
-      <p class="hint">Default: highest quality up to 2160p, never AV1 (no hardware decode on UHD 630). Video only; it plays muted.</p>
-      <span class="k">Updates</span>
+      <p class="hint">Default: highest quality up to 2160p, never AV1 (no hardware decode on UHD 630). Video only; it plays muted.</p>      <span class="k">Updates</span>
       <label class="row"><input type="checkbox" bind:checked={config.integrations.ytdlp.autoUpdate} /> Keep yt-dlp updated (winget copies update with <span class="mono">winget upgrade yt-dlp.yt-dlp</span>)</label>
     </div>
   </div>

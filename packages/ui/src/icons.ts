@@ -4,7 +4,7 @@ export const ICONS: Record<string, string> = {
   stremio: '<path d="M8 5.5v13l11-6.5z"/>',
   youtube: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 9v6l5-3z"/>',
   twitch: '<path d="M4 3h16v11l-5 5h-4l-3 3v-3H4z"/><path d="M11 8v4M15 8v4"/>',
-  spotify: '<circle cx="7" cy="17" r="3"/><circle cx="18" cy="15" r="3"/><path d="M10 17V5l11-2v12"/>',
+  spotify: '<circle cx="12" cy="12" r="10"/><path d="M6.8 9.4c3.6-1.1 7.6-.8 10.6.9"/><path d="M7.5 12.6c2.9-.8 6.1-.5 8.6.9"/><path d="M8.2 15.6c2.3-.6 4.7-.4 6.7.7"/>',
   photos: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
   browser: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
   web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',

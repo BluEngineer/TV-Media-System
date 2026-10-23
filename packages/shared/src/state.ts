@@ -94,6 +94,8 @@ export interface PictureState {
 export interface TrackRef {
   title: string;
   artist: string;
+  artUrl?: string | null;
+  durationMs?: number;
 }
 
 export interface NowPlaying {
@@ -119,8 +121,16 @@ export interface NowPlaying {
     status: 'off' | 'searching' | 'ready' | 'unavailable' | 'error';
     streamUrl: string | null;
     videoId: string | null;
+    /** Video time minus song time (ms): positive when the video has an intro. The TV keeps the video on this. */
+    offsetMs: number;
+    /** How offsetMs was found: matched against the album audio, guessed from the lengths, set by hand, or not yet. */
+    sync: MusicVideoSync;
   };
 }
+
+export type MusicVideoSync = 'audio' | 'length' | 'manual' | 'none';
+
+export type MusicVideoArt = 'large' | 'medium' | 'small' | 'hidden';
 
 export interface SleepState {
   active: boolean;
@@ -163,6 +173,10 @@ export interface UiState {
   accent: string;
   nowPlayingAutoOpen: boolean;
   musicVideoDefault: boolean;
+  /** How much the music video behind Now Playing is darkened, 0–90 %. */
+  musicVideoDim: number;
+  /** Album cover size on Now Playing while a music video plays. */
+  musicVideoArt: MusicVideoArt;
   controllerHints: boolean;
 }
 
@@ -312,7 +326,7 @@ export function emptyNowPlaying(): NowPlaying {
     device: null,
     onThisDevice: false,
     upNext: [],
-    musicVideo: { enabled: false, status: 'off', streamUrl: null, videoId: null },
+    musicVideo: { enabled: false, status: 'off', streamUrl: null, videoId: null, offsetMs: 0, sync: 'none' },
   };
 }
 
@@ -385,7 +399,7 @@ export function initialState(): TvState {
       notice: null,
       wake: { url: '', mac: null },
     },
-    ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, controllerHints: false },
+    ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', controllerHints: false },
     shell: { connected: false, screen: 'home', lastSeen: null, childWindow: null },
     controller: { globalHome: false, connected: [] },
     apps: [],

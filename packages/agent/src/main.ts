@@ -74,6 +74,8 @@ async function main(): Promise<void> {
     s.ui.accent = cfg.accent;
     s.ui.nowPlayingAutoOpen = cfg.ui.nowPlayingAutoOpen;
     s.ui.musicVideoDefault = cfg.ui.musicVideoDefault;
+    s.ui.musicVideoDim = cfg.ui.musicVideoDim;
+    s.ui.musicVideoArt = cfg.ui.musicVideoArt;
     s.ui.controllerHints = cfg.ui.controllerHints;
   });
 

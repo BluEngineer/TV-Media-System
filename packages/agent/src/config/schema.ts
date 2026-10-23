@@ -33,12 +33,21 @@ export interface Config {
     volumes: Record<AudioOutput, number>;
     step: number;
   };
-  picture: { preset: string; mediaPreset: string };
+  picture: {
+    preset: string;
+    mediaPreset: string;
+    /** Daytime colour temperature (hecto-kelvin) for panels that refuse colour tone; read from the panel on first connect. */
+    dayColorTemp: number | null;
+  };
   power: {
     pcWhenTvOff: 'always' | 'sleep';
     sleepDelayMin: number;
     measuredWakeSec: number | null;
     pauseOnTvOff: boolean;
+    /** "TV off" = dark screen with the panel still running (instant on), or a full power-off (~1 min to boot). */
+    tvOffMode: 'screen' | 'power';
+    /** The panel speakers were muted by a screen-off "TV off"; the next "TV on" unmutes them. */
+    screenOffMuted: boolean;
     weeklyRestart: { enabled: boolean; day: number; time: string };
     /** Panel power before a scheduled restart, restored after boot. */
     restoreAfterRestart: { panelPower: 'on' | 'off'; at: number } | null;
@@ -52,6 +61,10 @@ export interface Config {
   ui: {
     nowPlayingAutoOpen: boolean;
     musicVideoDefault: boolean;
+    /** Darkening of the music video behind Now Playing, 0–90 %. */
+    musicVideoDim: number;
+    /** Album cover size on Now Playing while a music video plays. */
+    musicVideoArt: 'large' | 'medium' | 'small' | 'hidden';
     controllerHints: boolean;
     pip: { corner: Corner; size: PipSize };
   };
@@ -104,7 +117,7 @@ export function defaultConfig(): Config {
       mode: DEV ? 'mock' : 'panel',
       host: '10.0.0.2',
       port: 1515,
-      displayId: 0,
+      displayId: 17, // the PH55's ID; the panel ignores frames for any other ID
       tls: false,
       pin: '',
       inputs: { media: 0x21, game: 0x23 },
@@ -120,12 +133,14 @@ export function defaultConfig(): Config {
       volumes: { speakerset: 30, tv: 20 },
       step: 2,
     },
-    picture: { preset: 'standard', mediaPreset: 'standard' },
+    picture: { preset: 'standard', mediaPreset: 'standard', dayColorTemp: null },
     power: {
       pcWhenTvOff: 'always',
       sleepDelayMin: 5,
       measuredWakeSec: null,
       pauseOnTvOff: true,
+      tvOffMode: 'screen',
+      screenOffMuted: false,
       weeklyRestart: { enabled: true, day: 1, time: '04:00' },
       restoreAfterRestart: null,
       wakeUrl: '',
@@ -133,7 +148,7 @@ export function defaultConfig(): Config {
     watchdog: { restartHungApps: false, hungSeconds: 45 },
     seenDefaultApps: [],
     schedules: [],
-    ui: { nowPlayingAutoOpen: true, musicVideoDefault: false, controllerHints: false, pip: { corner: 'br', size: 'small' } },
+    ui: { nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', controllerHints: false, pip: { corner: 'br', size: 'small' } },
     controller: { globalHome: true, xinput: true, hid: true, agentNav: false, repeatDelayMs: 380, repeatRateMs: 110 },
     pointer: { speed: 1.6 },
     network: { port: 8420, bind: '0.0.0.0', publicUrl: '', tailscaleUrl: '' },
@@ -189,5 +204,14 @@ export interface Secrets {
 }
 
 export interface MusicVideoCache {
-  [trackKey: string]: { videoId: string | null; manual: boolean; at: number };
+  [trackKey: string]: {
+    videoId: string | null;
+    manual: boolean;
+    at: number;
+    /** Video time minus song time (ms) for this video, and how it was found. */
+    offsetMs?: number;
+    sync?: 'audio' | 'length' | 'manual';
+    /** The album-audio match ran for this video (with or without a result), so it isn't repeated. */
+    alignTried?: boolean;
+  };
 }

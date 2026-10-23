@@ -180,6 +180,17 @@
             <input class="field" bind:value={videoUrl} placeholder="Wrong video? Paste a YouTube link" inputmode="url" />
             <button class="pbtn" disabled={!videoUrl.trim()}>Use</button>
           </form>
+          {#if np.musicVideo.status === 'ready'}
+            <!-- Video sync: + when the video runs behind the music. Remembered per track. -->
+            <div class="ctrls">
+              <button class="pbtn" aria-label="Video earlier" onclick={() => act({ t: 'nowplaying.videoOffset', deltaMs: -250 })}>−</button>
+              <span class="sync num">
+                Video sync {np.musicVideo.offsetMs >= 0 ? '+' : '−'}{(Math.abs(np.musicVideo.offsetMs) / 1000).toFixed(2)} s
+                <small class="muted">{np.musicVideo.sync === 'audio' ? 'matched' : np.musicVideo.sync === 'manual' ? 'by hand' : 'estimate'}</small>
+              </span>
+              <button class="pbtn" aria-label="Video later" onclick={() => act({ t: 'nowplaying.videoOffset', deltaMs: 250 })}>+</button>
+            </div>
+          {/if}
         {/if}
       {/if}
     </section>
@@ -363,6 +374,18 @@
   .inline {
     display: flex;
     gap: 0.5rem;
+  }
+  .sync {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .sync small {
+    font-size: 0.6875rem;
+    font-weight: 500;
   }
   .chips {
     display: grid;

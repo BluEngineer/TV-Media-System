@@ -166,7 +166,8 @@ export class StremioService {
       /* ignore */
     }
     if (!url) url = await this.ctx.art.tmdbBackdrop(id).catch(() => null);
-    const local = url ? await this.ctx.art.cacheRemote(url, 'cw', 720).catch(() => null) : null;
+    // Full HD: the backdrop also fills the Home hero. Cinemeta's "medium" background is already 1920×1080.
+    const local = url ? await this.ctx.art.cacheRemote(url, 'cw', 1920).catch(() => null) : null;
     this.backdrops.set(id, local);
     return local;
   }

@@ -20,6 +20,15 @@
     }
   }
 
+  async function reloadTv(): Promise<void> {
+    try {
+      await client.api('/api/tv/reload', { method: 'POST' });
+      toast('TV screen reloading');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    }
+  }
+
   async function clearResolved(): Promise<void> {
     await client.api('/api/alerts/clear', { method: 'POST' });
   }
@@ -52,6 +61,7 @@
     </div>
     <div class="row">
       <button class="abtn" disabled={capturing} onclick={captureTv}>{capturing ? 'Capturing…' : 'Capture TV screen'}</button>
+      <button class="abtn" disabled={!s.shell.connected} onclick={reloadTv}>Reload TV screen</button>
       <button class="abtn" onclick={restartPc}>Restart PC…</button>
       <button class="abtn" onclick={() => client.api('/api/system/restart-cancel', { method: 'POST' })}>Cancel restart</button>
     </div>

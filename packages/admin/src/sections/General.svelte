@@ -8,6 +8,7 @@
 
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const liveAccent = debounce((hex: string) => client.send({ t: 'theme.accent', color: hex }), 120);
+  const liveDim = debounce((dim: number) => client.send({ t: 'nowplaying.videoLook', dim }), 80);
 
   function pickAccent(hex: string): void {
     config.accent = hex;
@@ -44,6 +45,15 @@
   <div class="panel">
     <h2>Power</h2>
     <div class="form">
+      <label for="g-tvoff">TV off</label>
+      <select id="g-tvoff" class="w-l" bind:value={config.power.tvOffMode}>
+        <option value="screen">Screen off: instant on (default)</option>
+        <option value="power">Full power off: less energy, about a minute to turn on</option>
+      </select>
+      <p class="hint">
+        Screen off keeps the panel running with a dark screen and muted speakers, so “TV on” is instant. Full power off needs Network Standby on the panel
+        (currently {s.panel.info.networkStandby === null ? 'unknown' : s.panel.info.networkStandby ? 'on' : 'off'}).
+      </p>
       <span class="k">PC when TV is off</span>
       <div class="row">
         <select bind:value={config.power.pcWhenTvOff}>
@@ -92,7 +102,29 @@
       <span class="k">Now Playing</span>
       <label class="row"><input type="checkbox" bind:checked={config.ui.nowPlayingAutoOpen} /> Open Now Playing when Spotify starts on this TV</label>
       <span class="k">Music video</span>
-      <label class="row"><input type="checkbox" bind:checked={config.ui.musicVideoDefault} /> Music video background on by default</label>
+      <label class="row"><input type="checkbox" bind:checked={config.ui.musicVideoDefault} /> Music video background on (also follows the on/off button on the TV and phone)</label>
+      <label for="g-mvdim">Music video dimming</label>
+      <div class="row">
+        <input
+          id="g-mvdim"
+          type="range"
+          min="0"
+          max="90"
+          step="5"
+          class="w-m"
+          bind:value={config.ui.musicVideoDim}
+          oninput={() => liveDim(Number(config.ui.musicVideoDim))}
+        />
+        <span class="num">{config.ui.musicVideoDim} %</span>
+      </div>
+      <label for="g-mvart">Album cover with video</label>
+      <select id="g-mvart" class="w-m" bind:value={config.ui.musicVideoArt} onchange={() => client.send({ t: 'nowplaying.videoLook', art: config.ui.musicVideoArt })}>
+        <option value="large">Large (as without video)</option>
+        <option value="medium">Medium</option>
+        <option value="small">Small (default)</option>
+        <option value="hidden">Hidden</option>
+      </select>
+      <p class="hint">How the video looks behind Now Playing. The TV shows changes right away; Save keeps them.</p>
       <span class="k">Controller hints</span>
       <label class="row"><input type="checkbox" bind:checked={config.ui.controllerHints} /> Show button hints on the TV</label>
       <span class="k">Sleep timer default</span>

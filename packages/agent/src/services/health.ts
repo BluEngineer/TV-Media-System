@@ -88,9 +88,10 @@ export class HealthService {
       this.resolve('mdc');
       const err = await this.ctx.panel.raw(CMD.ERROR_STATUS, []);
       if (err.ok && err.values) {
-        // lamp, temperature, brightness sensor, no-sync, current temp, fan
+        // lamp, temperature, brightness sensor, no-sync, current temp, fan. Only 1 means an error:
+        // the fanless PH55 reports fan 3 (no fan) and brightness sensor 2 (none fitted).
         const [lamp, temp, , , , fan] = err.values;
-        if (lamp || temp || fan) this.raise('panel-error', 'error', 'panel', `Panel reports a hardware error (lamp ${lamp}, temperature ${temp}, fan ${fan})`);
+        if (lamp === 1 || temp === 1 || fan === 1) this.raise('panel-error', 'error', 'panel', `Panel reports a hardware error (lamp ${lamp}, temperature ${temp}, fan ${fan})`);
         else this.resolve('panel-error');
       }
     }

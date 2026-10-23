@@ -3,7 +3,7 @@
 // while the schedule is active means "off until tomorrow".
 
 import { createRequire } from 'node:module';
-import { COLOR_TEMPS, hhmm, type ColorTone } from '@tvos/shared';
+import { hhmm, warmthToTemp, type ColorTone } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import type { NightConfig } from '../config/schema';
 import { createLog, errMsg } from '../log';
@@ -86,8 +86,7 @@ export class NightService {
   colorFor(warmth: number, method: NightConfig['method']): { tone: ColorTone; temp: number | null; label: string } {
     const w = Math.max(0, Math.min(100, warmth));
     if (method === 'temperature') {
-      const target = 65 - ((65 - 28) * w) / 100;
-      const temp = COLOR_TEMPS.filter((t) => t <= 65).reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a));
+      const temp = warmthToTemp(w);
       return { tone: 'off', temp, label: `${temp * 100} K` };
     }
     return w < 50 ? { tone: 'warm1', temp: null, label: 'Warm 1' } : { tone: 'warm2', temp: null, label: 'Warm 2' };

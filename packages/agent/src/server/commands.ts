@@ -138,6 +138,15 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.musicVideo.setEnabled(!!msg.enabled);
     case 'nowplaying.videoOverride':
       return ctx.musicVideo.override(msg.url);
+    case 'nowplaying.videoOffset':
+      return ctx.musicVideo.nudge(Number(msg.deltaMs) || 0);
+    case 'nowplaying.videoRetry':
+      return ctx.musicVideo.retry(msg.itag ?? undefined, msg.code);
+    case 'nowplaying.videoLook':
+      return ctx.hub.update((s) => {
+        if (msg.dim !== undefined) s.ui.musicVideoDim = Math.max(0, Math.min(90, Math.round(Number(msg.dim) || 0)));
+        if (msg.art && ['large', 'medium', 'small', 'hidden'].includes(msg.art)) s.ui.musicVideoArt = msg.art;
+      });
     case 'player.command': {
       if (ctx.hub.s.player.source === 'youtube') {
         const map = { pause: 'pause', play: 'play', toggle: 'toggle', seek: 'seek', stop: 'pause', next: 'forward', prev: 'back', sub: null, audio: null } as const;
@@ -180,6 +189,7 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
     case 'shell.heartbeat':
     case 'shell.activity':
     case 'shell.media':
+    case 'shell.log':
       return; // handled in ws.ts
   }
   log.warn('Unhandled message', { t: (msg as { t: string }).t, from: who.deviceId });

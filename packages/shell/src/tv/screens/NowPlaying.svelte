@@ -1,7 +1,8 @@
 <script lang="ts">
   // Spotify Now Playing (§5.12): big artwork, title, artist, progress, controls,
-  // up next. Background: slowly drifting blobs in the artwork's colours (CSS
-  // transforms, 26–38 s cycles). Optional muted music video full-bleed behind.
+  // up next, and the queue in a panel that slides in from the right (arrow tab).
+  // Background: slowly drifting blobs in the artwork's colours (CSS transforms,
+  // 26–38 s cycles). Optional muted music video full-bleed behind, kept on the song's clock.
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import { formatClock, livePosition, type TvState } from '@tvos/shared';
@@ -22,6 +23,8 @@
   let videoReady = $state(false);
   // A stream the player can't decode falls back to the artwork layout.
   let videoFailed = $state(false);
+  // Retries asked per video, capped so a video that never plays can't loop.
+  const retries = new Map<string, number>();
 
   const np = $derived(s.nowPlaying);
   const palette = $derived(np.palette.length >= 3 ? np.palette : [...np.palette, '#d8683a', '#2a6c8c', '#6b2a62'].slice(0, 3));
@@ -46,6 +49,41 @@
     videoFailed = false;
   });
 
+  let queueOpen = $state(false);
+  let videoEl = $state<HTMLVideoElement>();
+  // False while the song is at a moment the video has no frame for (it can start later or end sooner).
+  let inRange = $state(true);
+
+  /** Keeps the muted video on the song's clock: a seek when far off, a slight speed change when close. */
+  function syncVideo(): void {
+    const v = videoEl;
+    if (!v || !video || v.readyState < 1 || v.seeking) return;
+    const target = (pos + np.musicVideo.offsetMs) / 1000;
+    inRange = target >= 0 && (!Number.isFinite(v.duration) || target < v.duration - 0.2);
+    if (!inRange || !np.playing) {
+      if (!v.paused) v.pause();
+      v.playbackRate = 1;
+      if (inRange && Math.abs(v.currentTime - target) > 0.25) v.currentTime = target;
+      return;
+    }
+    const drift = v.currentTime - target;
+    if (Math.abs(drift) > 0.7) {
+      v.currentTime = target + 0.15; // a little ahead: the seek itself takes a moment
+      v.playbackRate = 1;
+    } else {
+      v.playbackRate = Math.abs(drift) < 0.06 ? 1 : drift > 0 ? 0.94 : 1.06;
+    }
+    if (v.paused) void v.play().catch(() => undefined);
+  }
+
+  const syncNote = $derived(
+    { audio: 'matched to the song', length: 'estimated', manual: 'set by hand', none: 'not matched' }[np.musicVideo.sync] ?? '',
+  );
+
+  function nudge(deltaMs: number): void {
+    void act({ t: 'nowplaying.videoOffset', deltaMs });
+  }
+
   function seek(deltaMs: number): void {
     void act({ t: 'media.control', action: 'seek', positionMs: Math.max(0, Math.min(np.durationMs - 1000, pos + deltaMs)) });
   }
@@ -59,9 +97,16 @@
   }
 
   onMount(() => {
-    const t = setInterval(() => (now = Date.now()), 250);
+    const t = setInterval(() => {
+      now = Date.now();
+      syncVideo();
+    }, 250);
     // While controls are hidden, the first press only reveals them.
     const off = pushHandler((a) => {
+      if (queueOpen && a === 'back') {
+        queueOpen = false;
+        return true;
+      }
       if (!controlsVisible && a !== 'back' && a !== 'home') {
         controlsVisible = true;
         return true;
@@ -83,19 +128,35 @@
   {#if video && streamUrl}
     <!-- svelte-ignore a11y_media_has_caption -->
     <video
+      bind:this={videoEl}
       class="mv"
       class:ready={videoReady}
       src={streamUrl}
-      autoplay
       muted
-      loop
       playsinline
       oncanplay={() => (videoReady = true)}
-      onerror={() => {
+      onerror={(e) => {
+        const v = e.currentTarget as HTMLVideoElement;
+        client.send({
+          t: 'shell.log',
+          level: 'warn',
+          msg: 'Music video failed to play',
+          data: { code: v.error?.code, error: v.error?.message, itag: new URL(v.currentSrc || v.src).searchParams.get('itag'), at: v.currentTime, readyState: v.readyState },
+        });
         videoReady = false;
         videoFailed = true;
+        // A fresh link (or another format) up to 3 times per video, then the artwork for good.
+        const id = np.musicVideo.videoId;
+        const tries = id ? (retries.get(id) ?? 0) : 3;
+        if (id && tries < 3) {
+          retries.set(id, tries + 1);
+          void act({ t: 'nowplaying.videoRetry', itag: new URL(v.currentSrc || v.src).searchParams.get('itag'), code: v.error?.code });
+        }
       }}
     ></video>
+    <!-- Owner-set dimming (Advanced Settings → General): a flat layer, cheaper than a CSS filter on 4K video.
+         Fades to black while the song is at a moment the clip has no frame for (it ended early or starts later). -->
+    <div class="vdim" style:opacity={videoReady ? (inRange ? s.ui.musicVideoDim / 100 : 1) : 0}></div>
   {/if}
   <div class="scrim" class:video></div>
 
@@ -107,7 +168,7 @@
 
     {#if hasTrack}
       <div class="main">
-        <div class="art" class:small={video}>
+        <div class="art {video ? `with-video ${s.ui.musicVideoArt}` : ''}">
           {#if np.artUrl}<img src={np.artUrl} alt="" />{/if}
         </div>
         <div class="info">
@@ -157,6 +218,14 @@
               <button class="mvbtn" use:focusable={{ group: 'np', onSelect: () => act({ t: 'spotify.transfer' }) }}>Play on this TV</button>
             {/if}
           </div>
+          {#if video}
+            <div class="syncrow" class:hidden={!controlsVisible}>
+              <button class="ctl sm" aria-label="Video earlier" use:focusable={{ group: 'np-sync', onSelect: () => nudge(-250) }}>−</button>
+              <span class="num">Video sync {np.musicVideo.offsetMs >= 0 ? '+' : '−'}{(Math.abs(np.musicVideo.offsetMs) / 1000).toFixed(2)} s</span>
+              <button class="ctl sm" aria-label="Video later" use:focusable={{ group: 'np-sync', onSelect: () => nudge(250) }}>+</button>
+              <span class="note">{syncNote} · press + if the video runs behind the music</span>
+            </div>
+          {/if}
         </div>
       </div>
     {:else}
@@ -177,7 +246,7 @@
         <div class="next">
           <span class="label-np">Up next</span>
           <div class="list">
-            {#each np.upNext as t, i (i)}<span>{t.title} — {t.artist}</span>{/each}
+            {#each np.upNext.slice(0, 3) as t, i (i)}<span>{t.title} — {t.artist}</span>{/each}
           </div>
         </div>
       {:else}
@@ -186,6 +255,35 @@
       <span class="hint">Controls hide after 5 s · press any button</span>
     </footer>
   </div>
+
+  {#if hasTrack && np.upNext.length}
+    <button
+      class="qtab"
+      class:open={queueOpen}
+      class:hidden={!controlsVisible && !queueOpen}
+      aria-label={queueOpen ? 'Close the queue' : 'Show the queue'}
+      aria-expanded={queueOpen}
+      use:focusable={{ group: 'np-queue', onSelect: () => (queueOpen = !queueOpen) }}
+    >
+      <Icon name={queueOpen ? 'right' : 'left'} size="1.5rem" stroke={2} />
+      <span>Queue</span>
+    </button>
+    <aside class="queue" class:open={queueOpen} aria-hidden={!queueOpen}>
+      <span class="label-np">Up next · {np.upNext.length}</span>
+      <ol>
+        {#each np.upNext as t, i (i)}
+          <li>
+            {#if t.artUrl}<img src={t.artUrl} alt="" loading="lazy" />{:else}<span class="ph"></span>{/if}
+            <div class="qt">
+              <strong>{t.title}</strong>
+              <span>{t.artist}</span>
+            </div>
+            {#if t.durationMs}<span class="qd num">{formatClock(t.durationMs)}</span>{/if}
+          </li>
+        {/each}
+      </ol>
+    </aside>
+  {/if}
 </div>
 
 <style>
@@ -259,6 +357,12 @@
   .mv.ready {
     opacity: 1;
   }
+  .vdim {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    transition: opacity 900ms var(--ease);
+  }
   .scrim {
     position: absolute;
     inset: 0;
@@ -266,7 +370,7 @@
     transition: background var(--t-slow) var(--ease);
   }
   .scrim.video {
-    background: linear-gradient(90deg, rgba(8, 8, 11, 0.88) 0%, rgba(8, 8, 11, 0.55) 50%, rgba(8, 8, 11, 0.35) 100%);
+    background: linear-gradient(90deg, rgba(8, 8, 11, 0.94) 0%, rgba(8, 8, 11, 0.74) 35%, rgba(8, 8, 11, 0.45) 65%, rgba(8, 8, 11, 0.35) 100%);
   }
   .layout {
     position: relative;
@@ -303,25 +407,37 @@
   .main {
     flex: 1;
     display: flex;
-    gap: 6rem;
+    gap: 5rem;
     align-items: center;
     min-height: 0;
   }
   .art {
-    width: 38.75rem;
-    height: 38.75rem;
+    width: 46rem;
+    height: 46rem;
     flex-shrink: 0;
     border-radius: var(--r-3);
     overflow: hidden;
     background: linear-gradient(135deg, var(--c1) 0%, var(--c3) 100%);
-    box-shadow: 0 3.125rem 8.75rem rgba(0, 0, 0, 0.55);
+    /* Wide, soft, centred and subtle: lifts the cover off the video without a directional drop. */
+    box-shadow: 0 0 6rem rgba(0, 0, 0, 0.32);
     transition:
       width var(--t-slow) var(--ease),
       height var(--t-slow) var(--ease);
   }
-  .art.small {
-    width: 27.5rem;
-    height: 27.5rem;
+  /* Cover size while a music video plays (Advanced Settings → General). */
+  .art.with-video.medium {
+    width: 34rem;
+    height: 34rem;
+  }
+  .art.with-video.small {
+    width: 24rem;
+    height: 24rem;
+  }
+  .art.with-video.hidden {
+    width: 0;
+    height: 0;
+    margin-right: -5rem; /* swallow the gap so the text moves left */
+    box-shadow: none;
   }
   .art img {
     width: 100%;
@@ -425,6 +541,26 @@
     outline: 2px solid var(--white);
     outline-offset: 4px;
   }
+  .syncrow {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: rgba(243, 242, 239, 0.88);
+    transition: opacity 600ms var(--ease);
+  }
+  .ctl.sm {
+    width: 3rem;
+    height: 3rem;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+  .syncrow .note {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: rgba(243, 242, 239, 0.55);
+  }
   .vsep {
     width: 1px;
     height: 2.25rem;
@@ -469,6 +605,110 @@
   }
   .hint {
     font-size: 0.9375rem;
+    color: rgba(243, 242, 239, 0.55);
+  }
+  /* Queue: a tab on the right edge; the panel slides in from the right (transform only, cheap at 4K). */
+  .qtab {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 3.5rem;
+    height: 9rem;
+    transform: translateY(-50%);
+    border: 1px solid rgba(243, 242, 239, 0.22);
+    border-right: 0;
+    border-radius: var(--r-3) 0 0 var(--r-3);
+    background: rgba(8, 8, 11, 0.55);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+    transition:
+      transform 450ms var(--ease),
+      opacity 600ms var(--ease);
+    z-index: 2;
+  }
+  .qtab span {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+  }
+  .qtab.open {
+    transform: translate(-34rem, -50%);
+  }
+  .qtab:global(.focused) {
+    outline: 2px solid var(--white);
+    outline-offset: 4px;
+  }
+  .queue {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 34rem;
+    padding: 3.5rem 3rem 3rem 2.5rem;
+    background: linear-gradient(90deg, rgba(8, 8, 11, 0.78) 0%, rgba(8, 8, 11, 0.94) 30%);
+    border-left: 1px solid rgba(243, 242, 239, 0.12);
+    transform: translateX(100%);
+    transition: transform 450ms var(--ease);
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    z-index: 1;
+  }
+  .queue.open {
+    transform: none;
+  }
+  .queue ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    overflow: hidden;
+  }
+  .queue li {
+    display: grid;
+    grid-template-columns: 4rem 1fr auto;
+    gap: 1rem;
+    align-items: center;
+  }
+  .queue img,
+  .queue .ph {
+    width: 4rem;
+    height: 4rem;
+    border-radius: var(--r-1);
+    object-fit: cover;
+    background: rgba(243, 242, 239, 0.08);
+  }
+  .qt {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .qt strong,
+  .qt span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .qt strong {
+    font-size: 1.1875rem;
+    font-weight: 600;
+  }
+  .qt span {
+    font-size: 1rem;
+    color: rgba(243, 242, 239, 0.65);
+  }
+  .qd {
+    font-size: 1rem;
     color: rgba(243, 242, 239, 0.55);
   }
 </style>

@@ -85,3 +85,10 @@ export const COLOR_TONES: { id: ColorTone; name: string }[] = [
 
 /** Extended colour temperature steps in hecto-kelvin accepted by newer panels. */
 export const COLOR_TEMPS: number[] = [28, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
+
+/** Blue-light warmth (0–100) as a colour temperature step: 0 = 6500 K, 100 = 2800 K. */
+export function warmthToTemp(warmth: number): number {
+  const w = Math.max(0, Math.min(100, warmth));
+  const target = 65 - ((65 - 28) * w) / 100;
+  return COLOR_TEMPS.filter((t) => t <= 65).reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a));
+}

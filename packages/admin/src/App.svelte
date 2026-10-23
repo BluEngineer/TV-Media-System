@@ -70,7 +70,7 @@
     setTimeout(() => (toasts = toasts.filter((t) => t.id !== id)), 4000);
   }
 
-  provide({ client, toast });
+  provide({ client, toast, save });
 
   async function loadConfig(): Promise<void> {
     const res = await client.api<{ config: any; secrets: any; dataDir: string }>('/api/config');

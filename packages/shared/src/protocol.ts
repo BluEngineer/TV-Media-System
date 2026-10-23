@@ -2,7 +2,7 @@
 // Every message is a JSON object with a `t` discriminator. Messages that carry an
 // `id` expect a `reply` with the same id.
 
-import type { AudioOutput, Corner, InputSource, PipSize, Role, TvState } from './state';
+import type { AudioOutput, Corner, InputSource, MusicVideoArt, PipSize, Role, TvState } from './state';
 import type { MergePatch } from './patch';
 
 export type RemoteKey =
@@ -37,6 +37,12 @@ export type ClientMessage =
   | { t: 'media.control'; action: 'playpause' | 'next' | 'prev' | 'seek' | 'stop'; positionMs?: number; id?: number }
   | { t: 'nowplaying.musicVideo'; enabled: boolean; id?: number }
   | { t: 'nowplaying.videoOverride'; url: string; id?: number }
+  /** Shifts the music video against the song (positive = video later); remembered per track. */
+  | { t: 'nowplaying.videoOffset'; deltaMs: number; id?: number }
+  /** The TV couldn't play the stream: fetch a fresh link, avoiding `itag` when it was a format (code 3/4) error. */
+  | { t: 'nowplaying.videoRetry'; itag?: string | null; code?: number; id?: number }
+  /** Live preview of the music video look while it is tuned in Advanced Settings (Save keeps it). */
+  | { t: 'nowplaying.videoLook'; dim?: number; art?: MusicVideoArt; id?: number }
   | { t: 'player.command'; command: 'pause' | 'play' | 'toggle' | 'seek' | 'stop' | 'sub' | 'audio' | 'next' | 'prev'; value?: number; id?: number }
   | { t: 'theme.accent'; color: string; id?: number }
   | { t: 'open.url'; url: string; id?: number }
@@ -53,6 +59,8 @@ export type ClientMessage =
   | { t: 'shell.heartbeat' }
   | { t: 'shell.activity' }
   | { t: 'shell.media'; media: ShellMedia | null }
+  /** A diagnostic from the TV page (e.g. a video that won't play) for the agent's log. */
+  | { t: 'shell.log'; level: 'info' | 'warn'; msg: string; data?: Record<string, unknown> }
   | { t: 'ping'; id?: number };
 
 /** What's playing in a shell child window (YouTube TV), read from its page. */
@@ -115,4 +123,5 @@ export const SHELL_ONLY: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage
   'shell.heartbeat',
   'shell.activity',
   'shell.media',
+  'shell.log',
 ]);

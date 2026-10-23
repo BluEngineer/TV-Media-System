@@ -290,7 +290,7 @@ export class ArtService {
     if (!res.ok) return null;
     const j = (await res.json()) as { movie_results?: { backdrop_path?: string }[]; tv_results?: { backdrop_path?: string }[] };
     const p = j.movie_results?.[0]?.backdrop_path ?? j.tv_results?.[0]?.backdrop_path;
-    return p ? `https://image.tmdb.org/t/p/w1280${p}` : null;
+    return p ? `https://image.tmdb.org/t/p/original${p}` : null;
   }
 
   /** Mock album art / backdrops for dev data. */

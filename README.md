@@ -92,13 +92,21 @@ The script does the following:
 
 `-ShellReplacement` replaces Explorer with the launcher (undo with `-RestoreShell`). `-SkipInstall`, `-NoTweaks`, `-KeepTaskbar` and `-Windowed` are for partial runs. It ends with the steps that stay manual: auto sign-in, BIOS (Fast Boot, AC Recovery) and the panel's network settings.
 
+## Verified on the PH55 (2026-10-23)
+
+PH55F-P, firmware T-HKMLAKUC-2140.1, plain MDC on TCP 1515 (no TLS/PIN), tested from the dev laptop over the direct cable.
+
+- **Display ID is 17.** The panel ignores frames for any other ID, broadcast (0xFE) included.
+- Works: status, power off/on (Network Standby, now on), backlight 0x58, volume, input 0x14, colour temperature 0x3F, screen off/on 0xF9, contrast/brightness/sharpness, RGB 0x06, model/serial/firmware.
+- An input switch is acknowledged only after ~5.5 s. The agent waits up to 10 s and confirms by read-back.
+- After power-on the panel drops the TCP connection and answers again after up to a minute.
+- On the HDMI (PC) input it refuses VIDEO 0x04, colour tone 0x3E, colour 0x27 and tint 0x28. Read-back uses RGB 0x06. Colour then goes through colour temperature: the blue-light filter's warmth maps to 6500–2800 K, and the daytime value is read from the panel on first connect (`picture.dayColorTemp`).
+- PiP: 0x3C gets no answer, 0x40/0x42/0x43 are refused. Not yet tried with a source on HDMI 2.
+- Error status reports fan 3 and brightness sensor 2: no fan and no sensor fitted, not errors.
+
 ## Verify on the real hardware
 
-- MDC codes on the PH55:
-  - backlight (0x58), colour tone/temperature, picture modes;
-  - PiP (0x3C/0x40/0x42/0x43) with HDMI 1 + HDMI 2;
-  - Network Standby power-on;
-  - whether a game/low-latency mode exists (optional "edit name = Game" trick).
+- MDC on the PH55 (see above): picture modes, PiP with a source on HDMI 2, colour tone on HDMI 2, and whether a game/low-latency mode exists (optional "edit name = Game" trick).
 - Media PC input: the DP→HDMI adapter makes it an HDMI input (default HDMI 1, configurable).
 - Stremio `stremio:///detail/…` deep links in the current desktop app; Spotify redirect URI and app quotas; YouTube TV user agent; Twitch embed from `localhost`.
 - YouTube now-playing on the phone (reads the YouTube window's media session).

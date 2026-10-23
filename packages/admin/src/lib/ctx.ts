@@ -1,10 +1,12 @@
-// Shared context for settings sections: the agent client and a toast helper.
+// Shared context for settings sections: the agent client, a toast helper and the main Save.
 import { getContext, setContext } from 'svelte';
 import type { AgentClient } from '@tvos/ui';
 
 export interface AdminCtx {
   client: AgentClient;
   toast: (text: string, kind?: 'ok' | 'err') => void;
+  /** Same as the main Save button. */
+  save: () => Promise<void>;
 }
 
 const KEY = Symbol('admin');

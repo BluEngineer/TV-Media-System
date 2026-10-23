@@ -36,6 +36,7 @@ interface Job {
   data: number[];
   subcmd?: number;
   coalesceKey?: string;
+  timeoutMs?: number;
   resolvers: { resolve: (v: number[]) => void; reject: (e: Error) => void }[];
 }
 
@@ -43,6 +44,8 @@ export interface RequestOptions {
   subcmd?: number;
   /** Replace a queued (not yet sent) write with the same key instead of queueing another. */
   coalesce?: boolean;
+  /** Overrides the client's timeout for this request (the PH55 confirms an input switch only after ~5.5 s). */
+  timeoutMs?: number;
 }
 
 export class MdcClient extends EventEmitter {
@@ -108,7 +111,7 @@ export class MdcClient extends EventEmitter {
           return;
         }
       }
-      this.queue.push({ cmd, data, subcmd: opts.subcmd, coalesceKey, resolvers: [{ resolve, reject }] });
+      this.queue.push({ cmd, data, subcmd: opts.subcmd, coalesceKey, timeoutMs: opts.timeoutMs, resolvers: [{ resolve, reject }] });
       this.pump();
     });
   }
@@ -206,7 +209,7 @@ export class MdcClient extends EventEmitter {
     if (!job) return;
     const payload = job.subcmd !== undefined ? [job.subcmd, ...job.data] : job.data;
     const frame = encodeFrame(job.cmd, this.displayId, payload);
-    const timer = setTimeout(() => this.onTimeout(), this.timeoutMs);
+    const timer = setTimeout(() => this.onTimeout(), job.timeoutMs ?? this.timeoutMs);
     this.inflight = { job, timer };
     this.emit('traffic', 'tx', frame);
     this.log('debug', 'MDC tx', { frame: hex(frame) });

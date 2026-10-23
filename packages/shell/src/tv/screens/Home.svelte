@@ -2,7 +2,7 @@
   // TV Home (§5.2): top bar, hero for the focused tile with faded art, app row,
   // Continue watching. Other tabs: Media, Photos, Decor.
   import { fly } from 'svelte/transition';
-  import type { AppTile, ContinueItem, TvState } from '@tvos/shared';
+  import { livePosition, type AppTile, type ContinueItem, type TvState } from '@tvos/shared';
   import { focusable, type AgentClient } from '@tvos/ui';
   import TopBar from '../components/TopBar.svelte';
   import HeroBackdrop from '../components/HeroBackdrop.svelte';
@@ -43,6 +43,13 @@
     const app = tiles.find((t) => t.id === heroSource.id) ?? tiles[0];
     return heroForApp(app, s, use4k);
   });
+
+  /** Where the song is now, as seconds into its music video, for the hero's video. */
+  function songAt(offsetMs: number): { t: number; playing: boolean } {
+    const np = s.nowPlaying;
+    const pos = livePosition(np.progressMs, np.sampledAt - client.serverOffset(), np.playing, np.durationMs, Date.now());
+    return { t: (pos + offsetMs) / 1000, playing: np.playing };
+  }
 
   async function run(a: HeroAction): Promise<void> {
     try {
@@ -100,7 +107,7 @@
 
 <div class="home">
   {#if tab === 'home'}
-    <HeroBackdrop key={hero.key} art={hero.art} colors={hero.colors} tint={hero.tint} />
+    <HeroBackdrop key={hero.key} art={hero.art} video={hero.video ?? null} videoAt={songAt} colors={hero.colors} tint={hero.tint} />
   {/if}
 
   <div class="content">

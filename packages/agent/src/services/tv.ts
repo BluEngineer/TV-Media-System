@@ -63,12 +63,36 @@ export class TvService {
     this.ctx.shell.send({ cmd: 'idle', on: false });
     this.ctx.shell.send({ cmd: 'home' });
     this.focusLauncher();
-    if (!this.ctx.panel.online) throw new Error('Panel offline: use the panel remote or power button');
-    await this.ctx.panel.setPower(true);
-    if (this.ctx.hub.s.panel.input !== 'media') await this.ctx.panel.setInput('media').catch((e) => log.warn('Input select failed', { error: errMsg(e) }));
-    else await this.ctx.panel.applyCurrentPreset();
+    const panel = this.ctx.panel;
+    if (!panel.online) throw new Error('Panel offline: use the panel remote or power button');
+    // A panel that is still running (screen-off mode) only needs its screen back: instant.
+    const instant = panel.poweredOn && (await panel.setScreen(true).then(() => true, () => false));
+    if (!instant) await panel.setPower(true);
+    // The rest doesn't hold up the reply: a cold PH55 needs up to a minute before it answers again.
+    void this.afterOn(!instant).catch((e) => log.warn('TV on: finishing failed', { error: errMsg(e) }));
+  }
+
+  private async afterOn(cold: boolean): Promise<void> {
+    const panel = this.ctx.panel;
+    if (cold) {
+      await panel.waitAwake();
+      await panel.setScreen(true).catch(() => undefined);
+    }
+    if (this.ctx.config.get().power.screenOffMuted) {
+      this.setScreenOffMuted(false);
+      await panel.setMute(false).catch(() => undefined);
+    }
+    if (this.ctx.hub.s.panel.input !== 'media') await panel.setInput('media').catch((e) => log.warn('Input select failed', { error: errMsg(e) }));
+    else await panel.applyCurrentPreset();
     const tvAudio = this.ctx.hub.s.audio.output === 'tv';
     if (tvAudio) await this.ctx.audio.setOutput('tv').catch(() => undefined);
+  }
+
+  /** Kept in the config so a restart while the TV is off (the weekly 04:00 one) doesn't leave the speakers muted. */
+  private setScreenOffMuted(muted: boolean): void {
+    this.ctx.config.update((c) => {
+      c.power.screenOffMuted = muted;
+    });
   }
 
   async off(): Promise<void> {
@@ -85,7 +109,16 @@ export class TvService {
     let panelError: unknown = null;
     if (this.ctx.panel.online) {
       try {
-        await this.ctx.panel.setPower(false);
+        if (cfg.power.tvOffMode === 'screen') {
+          // The panel keeps running with a dark screen; mute its speakers so nothing plays into the room.
+          if (!this.ctx.hub.s.panel.mute) {
+            await this.ctx.panel.setMute(true);
+            this.setScreenOffMuted(true);
+          }
+          await this.ctx.panel.setScreen(false);
+        } else {
+          await this.ctx.panel.setPower(false);
+        }
       } catch (e) {
         panelError = e;
       }

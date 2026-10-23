@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Remote (default screen): TV on/off, D-pad + OK, Back/Home/Quick, media keys,
-  // volume rocker on the active output, and a Now Playing strip.
+  // Remote (default screen): TV on/off, a large D-pad + OK, Back/Home/Quick, a volume
+  // row for the active output, media keys, and a Now Playing strip.
   import type { RemoteKey, TvState } from '@tvos/shared';
   import { Icon, type AgentClient } from '@tvos/ui';
   import { buzz, repeatPress } from '../lib/press';
@@ -63,24 +63,14 @@
     </div>
   {/if}
 
-  <div class="pad-area">
-    <div class="dpad">
-      <button class="d up" aria-label="Up" use:repeatPress={{ fire: key('up') }}><Icon name="up" size="1.5rem" stroke={2} /></button>
-      <button class="d left" aria-label="Left" use:repeatPress={{ fire: key('left') }}><Icon name="left" size="1.5rem" stroke={2} /></button>
-      <button class="d ok" aria-label="OK" use:repeatPress={{ fire: key('ok'), repeat: false }}>OK</button>
-      <button class="d right" aria-label="Right" use:repeatPress={{ fire: key('right') }}><Icon name="right" size="1.5rem" stroke={2} /></button>
-      <button class="d down" aria-label="Down" use:repeatPress={{ fire: key('down') }}><Icon name="down" size="1.5rem" stroke={2} /></button>
-    </div>
-
-    <div class="rocker" aria-label="Volume">
-      <button class="v" aria-label="Volume up" use:repeatPress={{ fire: key('volup') }}><Icon name="add" size="1.25rem" stroke={2} /></button>
-      <div class="vinfo">
-        <span class="num">{s.audio.muted[target] ? '—' : vol}</span>
-        <small>{target === 'tv' ? 'TV' : 'Speakers'}</small>
-      </div>
-      <button class="v" aria-label="Volume down" use:repeatPress={{ fire: key('voldown') }}><span class="minus"></span></button>
-      <button class="v mute" class:on={s.audio.muted[target]} aria-label="Mute" use:repeatPress={{ fire: key('mute'), repeat: false }}><Icon name="mute" size="1.125rem" stroke={1.8} /></button>
-    </div>
+  <!-- Position classes are "at-…": repeatPress toggles a "down" class for the pressed look,
+       so a position class named "down" would be removed on release and the button would jump. -->
+  <div class="dpad">
+    <button class="d at-up" aria-label="Up" use:repeatPress={{ fire: key('up') }}><Icon name="up" size="1.75rem" stroke={2} /></button>
+    <button class="d at-left" aria-label="Left" use:repeatPress={{ fire: key('left') }}><Icon name="left" size="1.75rem" stroke={2} /></button>
+    <button class="d ok" aria-label="OK" use:repeatPress={{ fire: key('ok'), repeat: false }}>OK</button>
+    <button class="d at-right" aria-label="Right" use:repeatPress={{ fire: key('right') }}><Icon name="right" size="1.75rem" stroke={2} /></button>
+    <button class="d at-down" aria-label="Down" use:repeatPress={{ fire: key('down') }}><Icon name="down" size="1.75rem" stroke={2} /></button>
   </div>
 
   <div class="row3">
@@ -91,6 +81,16 @@
     {:else}
       <button class="k" use:repeatPress={{ fire: key('menu'), repeat: false }}><Icon name="more" size="1.25rem" stroke={1.8} /><span>Menu</span></button>
     {/if}
+  </div>
+
+  <div class="volume" aria-label="Volume">
+    <button class="v" aria-label="Volume down" use:repeatPress={{ fire: key('voldown') }}><span class="minus"></span></button>
+    <div class="vinfo">
+      <span class="num">{s.audio.muted[target] ? '—' : vol}</span>
+      <small>{target === 'tv' ? 'TV' : 'Speakers'}</small>
+    </div>
+    <button class="v" aria-label="Volume up" use:repeatPress={{ fire: key('volup') }}><Icon name="add" size="1.25rem" stroke={2} /></button>
+    <button class="v mute" class:on={s.audio.muted[target]} aria-label="Mute" use:repeatPress={{ fire: key('mute'), repeat: false }}><Icon name="mute" size="1.125rem" stroke={1.8} /></button>
   </div>
 
   <div class="row3 media">
@@ -172,20 +172,14 @@
     align-items: center;
     justify-content: center;
   }
-  .pad-area {
-    display: flex;
-    gap: 1rem;
-    align-items: stretch;
-    justify-content: space-between;
-  }
   .dpad {
-    flex: 1;
-    max-width: 17rem;
+    width: min(100%, 22rem);
+    margin: 0 auto;
     aspect-ratio: 1;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     grid-template-rows: repeat(3, 1fr);
-    gap: 0.375rem;
+    gap: 0.5rem;
   }
   .d {
     border: 1px solid var(--line-strong);
@@ -198,10 +192,10 @@
     touch-action: none;
     transition: background 80ms;
   }
-  .d.up {
+  .d.at-up {
     grid-area: 1 / 2;
   }
-  .d.left {
+  .d.at-left {
     grid-area: 2 / 1;
   }
   .d.ok {
@@ -210,13 +204,13 @@
     border-color: var(--accent);
     color: var(--accent-fg);
     font-weight: 700;
-    font-size: 1.0625rem;
+    font-size: 1.25rem;
     letter-spacing: 0.04em;
   }
-  .d.right {
+  .d.at-right {
     grid-area: 2 / 3;
   }
-  .d.down {
+  .d.at-down {
     grid-area: 3 / 2;
   }
   .d:global(.down),
@@ -229,15 +223,13 @@
     background: var(--accent);
     filter: brightness(0.88);
   }
-  .rocker {
-    width: 4.25rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
+  .volume {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1fr 3.25rem;
+    gap: 0.5rem;
   }
   .v {
-    flex: 1;
-    min-height: 3.25rem;
+    height: 3.25rem;
     border: 1px solid var(--line-strong);
     border-radius: var(--r-4);
     background: var(--surface);
@@ -246,10 +238,6 @@
     align-items: center;
     justify-content: center;
     touch-action: none;
-  }
-  .v.mute {
-    flex: 0 0 2.75rem;
-    min-height: 2.75rem;
   }
   .v.mute.on {
     color: var(--night);
@@ -265,7 +253,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 0.25rem 0;
+    justify-content: center;
   }
   .vinfo span {
     font-size: 1.125rem;

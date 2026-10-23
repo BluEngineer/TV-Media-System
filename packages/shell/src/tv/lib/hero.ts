@@ -23,6 +23,8 @@ export interface HeroContent {
   primary: HeroButton | null;
   secondary: HeroButton | null;
   art: string | null;
+  /** A muted video over the art (the music video of what Spotify plays), started at the song's moment. */
+  video?: { url: string; offsetMs: number } | null;
   colors: string[];
   tint: [string, string];
 }
@@ -95,6 +97,12 @@ export function heroForApp(app: AppTile, s: TvState, use4k: boolean): HeroConten
       if (np.source === 'spotify' && np.title) {
         base.eyebrow = np.playing ? 'Now playing' : 'Paused';
         base.line = `${np.title} — ${np.artist}`;
+        // The hero features what's playing: its cover, and its music video when one is on.
+        base.key = `app:spotify:${np.id}`;
+        if (np.artUrl) base.art = np.artUrl;
+        if (np.palette.length) base.colors = np.palette;
+        const mv = np.musicVideo;
+        if (mv.enabled && mv.status === 'ready' && mv.streamUrl) base.video = { url: mv.streamUrl, offsetMs: mv.offsetMs };
         base.secondary = { label: `Music video · ${np.musicVideo.enabled ? 'On' : 'Off'}`, action: { kind: 'musicVideo' } };
       } else {
         base.secondary = { label: 'Open Spotify', action: { kind: 'launch', appId: 'spotify', action: 'open' } };

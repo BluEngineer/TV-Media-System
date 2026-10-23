@@ -112,6 +112,11 @@ Commits so far, all on `main`:
 - The LAN IP of the dev PC is `192.168.2.72`. The firewall allows Node on the (Public) network.
 - **Dev mode trusts loopback** as owner (`?as=shell|owner|guest`). To test as a real phone, call `http://192.168.2.72:8420` instead of `127.0.0.1`.
 - The app's browser pane doesn't render iframes (web wallpapers look grey there). Electron renders them fine.
+- **Starting TV OS from Claude's shells** (`tv.mjs start/restart`) leaves the vite watchers dead with 0xC0000142 (DLL init failed), so web changes stop rebuilding. Rebuild with `npm.cmd run build:web` and reload the TV via `POST /api/tv/reload` (Health → Reload TV screen), or have Bas use the Start TV shortcut.
+- **Don't open the TV page in the browser pane while testing music videos**: a second player on the same YouTube stream made the TV get "Format error" responses.
+- **TV capture returns stale frames** when the TV window is covered on the dev laptop. To inspect the real TV, start Electron with `--remote-debugging-port=9223` and use `cdp.mjs`.
+- **Remote keys go to the foreground window**, which is often Claude itself during a session. Drive the TV over CDP or `send.mjs` messages instead.
+- The panel is PH55F-P at 10.0.0.2, **display ID 17** (README "Verified on the PH55").
 
 ## Running and testing
 

@@ -3,15 +3,20 @@
 // and the gamma-ramp fallback when the panel is unreachable.
 
 import {
-  asciiValue, canonicalInput, CMD, cornerFromCode, CORNER_TO_CODE, EDIT_NAME_GAME, MdcClient, MockPanelServer,
+  asciiValue, canonicalInput, CMD, cornerFromCode, CORNER_TO_CODE, EDIT_NAME_GAME, MdcClient, MdcError, MockPanelServer,
   PIP_SIZE, PIP_SIZE_TO_CODE, pipSizeFromCode, toneFromCode, TONE_TO_CODE,
 } from '@tvos/mdc';
-import type { ColorTone, Corner, InputSource, PanelPicture, PipSize, Preset } from '@tvos/shared';
+import { warmthToTemp, type ColorTone, type Corner, type InputSource, type PanelPicture, type PipSize, type PowerState, type Preset } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { resetGamma, setGamma } from '../win/gamma';
 
 const log = createLog('panel');
+
+/** For commands the panel confirms slowly: the PH55 acks an input switch after ~5.5 s. */
+const SLOW_MS = 10_000;
+/** After power-on the PH55 drops the connection and needs up to a minute before it answers again. */
+const BOOT_MS = 90_000;
 
 export interface NightColor {
   tone: ColorTone;
@@ -26,6 +31,11 @@ export class PanelService {
   private fallbackTimer: NodeJS.Timeout | null = null;
   private night: NightColor | null = null;
   private lastMdcKey = '';
+  /** False when the panel refuses colour tone (the PH55 does on its HDMI input); colour then goes through colour temperature. */
+  private toneSupported = true;
+  /** Panel power as the panel reports it, and its screen-off flag; "TV off" can be either. */
+  private powered = false;
+  private screenOff = false;
   /** Last picture values read from or written to the panel. */
   picture: Partial<PanelPicture> = {};
 
@@ -161,6 +171,16 @@ export class PanelService {
     }
   }
 
+  /** Asks whether the panel accepts colour tone on the current input; only a NAK (not a timeout) counts as "no". */
+  private async probeTone(): Promise<void> {
+    try {
+      await this.client?.get(CMD.COLOR_TONE);
+      this.toneSupported = true;
+    } catch (e) {
+      if (e instanceof MdcError && e.code === 'nak') this.toneSupported = false;
+    }
+  }
+
   private inputFromCode(code: number): InputSource {
     return canonicalInput(code) === this.ctx.config.get().mdc.inputs.game ? 'game' : 'media';
   }
@@ -168,7 +188,12 @@ export class PanelService {
   /** Reads everything we display back from the panel so the UI reflects reality. */
   async readBack(): Promise<void> {
     const status = await this.tryGet(CMD.STATUS);
+    const power = status ? await this.readPower(status) : null;
     const video = await this.tryGet(CMD.VIDEO);
+    // Some inputs refuse VIDEO (the PH55's HDMI input does); RGB and SHARPNESS carry the same values.
+    const rgb = video ? null : await this.tryGet(CMD.RGB);
+    const sharp = video ? null : await this.tryGet(CMD.SHARPNESS);
+    await this.probeTone();
     const lamp = await this.tryGet(CMD.MANUAL_LAMP);
     const pipOn = await this.tryGet(CMD.PIP_ONOFF);
     const pipLoc = pipOn?.[0] ? await this.tryGet(CMD.PIP_LOCATE) : null;
@@ -190,21 +215,25 @@ export class PanelService {
         colorTone: toneFromCode(video[5]),
         colorTemp: video[6],
       };
+    } else if (rgb) {
+      this.picture = { ...this.picture, contrast: rgb[0], brightness: rgb[1], colorTone: toneFromCode(rgb[2]), colorTemp: rgb[3] };
+      if (sharp) this.picture.sharpness = sharp[0];
     }
+    const colour = video ? { tone: video[5], temp: video[6] } : rgb ? { tone: rgb[2], temp: rgb[3] } : null;
     if (mode) this.picture.pictureMode = mode[0];
     if (lamp && lamp[0] <= 100) this.picture.backlight = lamp[0];
 
     this.ctx.hub.update((s) => {
-      if (status) {
-        s.panel.power = status[0] === 1 ? 'on' : 'off';
+      if (status && power) {
+        s.panel.power = power;
         s.panel.volume = status[1];
         s.panel.mute = status[2] === 1;
         s.panel.inputRaw = status[3];
         s.panel.input = this.inputFromCode(status[3]);
       }
-      if (video) {
-        s.panel.colorTone = toneFromCode(video[5]);
-        s.panel.colorTemp = video[6] ?? null;
+      if (colour) {
+        s.panel.colorTone = toneFromCode(colour.tone);
+        s.panel.colorTemp = colour.temp ?? null;
       }
       if (lamp && lamp[0] <= 100) s.panel.backlight = lamp[0];
       if (pipOn) s.panel.pip.on = pipOn[0] === 1;
@@ -218,16 +247,33 @@ export class PanelService {
       };
     });
     if (status) this.ctx.audio?.syncTvVolume(status[1], status[2] === 1);
+    // Remember the panel's own daytime colour temperature, so the blue-light filter can go back to it.
+    if (!this.toneSupported && !this.night && colour?.temp && this.ctx.config.get().picture.dayColorTemp === null) {
+      const day = colour.temp;
+      this.ctx.config.update((c) => {
+        c.picture.dayColorTemp = day;
+      });
+      log.info('Saved the panel colour temperature as the daytime value', { temp: day });
+    }
     if (standby && standby[0] !== 1) {
       this.ctx.health?.raise('standby', 'warn', 'panel', 'Network Standby is off on the panel: "TV on" over MDC will not work while it is off');
     }
   }
 
+  /** Reads the screen-off flag (MDC 0xF9) and folds it into the power shown to the user. */
+  private async readPower(status: number[]): Promise<PowerState> {
+    this.powered = status[0] === 1;
+    const screen = this.powered ? await this.tryGet(CMD.PANEL) : null;
+    if (screen) this.screenOff = screen[0] === 1;
+    return this.powered && !this.screenOff ? 'on' : 'off';
+  }
+
   private async poll(): Promise<void> {
     const status = await this.tryGet(CMD.STATUS);
     if (!status) return;
+    const power = await this.readPower(status);
     this.ctx.hub.update((s) => {
-      s.panel.power = status[0] === 1 ? 'on' : 'off';
+      s.panel.power = power;
       s.panel.volume = status[1];
       s.panel.mute = status[2] === 1;
       s.panel.inputRaw = status[3];
@@ -287,28 +333,54 @@ export class PanelService {
     await this.requireOnline().set(CMD.MUTE, [mute ? 1 : 0]);
   }
 
+  /** True while the panel itself is powered, even with its screen off. */
+  get poweredOn(): boolean {
+    return this.powered;
+  }
+
   async setPower(on: boolean): Promise<void> {
     const client = this.requireOnline();
-    await client.set(CMD.POWER, [on ? 1 : 0]);
+    await client.set(CMD.POWER, [on ? 1 : 0], { timeoutMs: SLOW_MS });
+    this.powered = on;
     this.ctx.hub.update((s) => {
       s.panel.power = on ? 'on' : 'off';
     });
-    if (!on) return;
-    // Wait for the panel to finish booting before sending picture settings.
-    const until = Date.now() + 15_000;
+  }
+
+  /** Waits until a cold panel has booted; the client reconnects by itself meanwhile. */
+  async waitAwake(): Promise<boolean> {
+    const until = Date.now() + BOOT_MS;
     while (Date.now() < until) {
       const st = await this.tryGet(CMD.STATUS);
-      if (st && st[0] === 1) break;
+      if (st && st[0] === 1) return true;
       await sleep(500);
     }
+    return false;
+  }
+
+  /** Screen off/on while the panel keeps running (MDC 0xF9, 1 = off): instant, unlike a cold power-on. */
+  async setScreen(on: boolean): Promise<void> {
+    await this.requireOnline().set(CMD.PANEL, [on ? 0 : 1]);
+    this.screenOff = !on;
+    this.ctx.hub.update((s) => {
+      s.panel.power = on && this.powered ? 'on' : 'off';
+    });
   }
 
   /** Switches input. HDMI 2 always applies the Game preset; leaving it restores the media preset (§5.6). */
   async setInput(source: InputSource): Promise<void> {
     const cfg = this.ctx.config.get();
     const code = source === 'game' ? cfg.mdc.inputs.game : cfg.mdc.inputs.media;
-    await this.requireOnline().set(CMD.INPUT_SOURCE, [code]);
+    // Read before switching: the status poll can already see the new input while the panel confirms (~5.5 s).
     const prev = this.ctx.hub.s.panel.input;
+    await this.requireOnline()
+      .set(CMD.INPUT_SOURCE, [code], { timeoutMs: SLOW_MS })
+      .catch(async (e) => {
+        // A missing confirmation is fine as long as the panel did switch.
+        const now = await this.tryGet(CMD.INPUT_SOURCE);
+        if (!now || canonicalInput(now[0]) !== code) throw e;
+      });
+    await this.probeTone();
     this.ctx.hub.update((s) => {
       s.panel.input = source;
       s.panel.inputRaw = code;
@@ -441,9 +513,15 @@ export class PanelService {
   async applyColor(pic?: PanelPicture): Promise<void> {
     if (!this.online) return;
     const base = pic ?? this.getPreset(this.ctx.hub.s.picture.preset)?.panel;
-    const tone: ColorTone = this.night ? this.night.tone : (base?.colorTone ?? 'normal');
-    const temp = this.night ? this.night.temp : (base?.colorTemp ?? null);
-    const list: [number, number[]][] = [[CMD.COLOR_TONE, [TONE_TO_CODE[tone]]]];
+    let tone: ColorTone = this.night ? this.night.tone : (base?.colorTone ?? 'normal');
+    let temp = this.night ? this.night.temp : (base?.colorTemp ?? null);
+    if (!this.toneSupported) {
+      // No colour tone on this input: express everything as a colour temperature.
+      if (this.night) temp = this.night.temp ?? warmthToTemp(this.night.warmth);
+      else temp = (tone === 'off' ? temp : null) ?? this.ctx.config.get().picture.dayColorTemp;
+      tone = 'off';
+    }
+    const list: [number, number[]][] = this.toneSupported ? [[CMD.COLOR_TONE, [TONE_TO_CODE[tone]]]] : [];
     if (tone === 'off' && temp) list.push([CMD.COLOR_TEMPERATURE, [temp]]);
     await this.writeMany(list);
     this.ctx.hub.update((s) => {

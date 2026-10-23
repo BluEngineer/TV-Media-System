@@ -42,6 +42,8 @@ export class SpotifyService {
   private lastItemId: string | null = null;
   private wasPlaying = false;
   private primed = false;
+  private emptyPolls = 0;
+  private lastQueueAt = 0;
   private backoffUntil = 0;
   private mock = { idx: 0, startedAt: Date.now(), pausedAt: 0 as number, playing: true };
 
@@ -252,7 +254,13 @@ export class SpotifyService {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
-    return text ? (JSON.parse(text) as T) : null;
+    if (!text) return null;
+    // Player commands (play, pause, next…) now answer 200 with a plain-text snapshot id, not JSON.
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      return null;
+    }
   }
 
   // ───── Polling ─────
@@ -266,9 +274,11 @@ export class SpotifyService {
   private async poll(): Promise<void> {
     const p = await this.api<SpPlayer>('GET', '/me/player?additional_types=episode');
     if (!p || !p.item) {
-      if (this.ctx.hub.s.nowPlaying.source === 'spotify') this.clearNowPlaying();
+      // Spotify briefly answers "no player" around track and device changes; only a few in a row mean it stopped.
+      if (this.ctx.hub.s.nowPlaying.source === 'spotify' && ++this.emptyPolls >= 3) this.clearNowPlaying();
       return;
     }
+    this.emptyPolls = 0;
     const it = p.item;
     const images = it.album?.images ?? it.images ?? it.show?.images ?? [];
     const art = [...images].sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0]?.url ?? null;
@@ -290,17 +300,28 @@ export class SpotifyService {
       onThisDevice: this.isThisDevice(p.device?.name),
     };
     this.applyNowPlaying(base, changed);
-    if (changed) {
-      if (art) void this.ctx.art.paletteFromUrl(art).then((palette) => this.setPalette(it.id, palette)).catch(() => undefined);
-      void this.api<{ queue: SpItem[] }>('GET', '/me/player/queue')
-        .then((q) => {
-          const upNext = (q?.queue ?? []).slice(0, 3).map((x) => ({ title: x.name, artist: x.artists?.map((a) => a.name).join(', ') ?? '' }));
-          this.ctx.hub.update((s) => {
-            if (s.nowPlaying.id === it.id) s.nowPlaying.upNext = upNext;
-          });
-        })
-        .catch(() => undefined);
-    }
+    if (changed && art) void this.ctx.art.paletteFromUrl(art).then((palette) => this.setPalette(it.id, palette)).catch(() => undefined);
+    // The queue changes when you add songs mid-track too: refresh it now and then while Now Playing is open.
+    const viewing = this.ctx.hub.s.shell.screen === 'nowplaying';
+    if (changed || (viewing && Date.now() - this.lastQueueAt > 15_000)) this.refreshQueue(it.id);
+  }
+
+  /** Up to 20 queued tracks with small artwork, for the TV's queue panel. */
+  private refreshQueue(trackId: string): void {
+    this.lastQueueAt = Date.now();
+    void this.api<{ queue: SpItem[] }>('GET', '/me/player/queue')
+      .then((q) => {
+        const upNext = (q?.queue ?? []).slice(0, 20).map((x) => {
+          const images = x.album?.images ?? x.images ?? x.show?.images ?? [];
+          // ~300 px: sharp at 4K for a 4rem thumbnail without pulling the 640 px cover.
+          const thumb = [...images].sort((a, b) => (a.width ?? 0) - (b.width ?? 0)).find((i) => (i.width ?? 0) >= 128) ?? images[0];
+          return { title: x.name, artist: x.artists?.map((a) => a.name).join(', ') ?? x.show?.name ?? '', artUrl: thumb?.url ?? null, durationMs: x.duration_ms };
+        });
+        this.ctx.hub.update((s) => {
+          if (s.nowPlaying.id === trackId) s.nowPlaying.upNext = upNext;
+        });
+      })
+      .catch(() => undefined);
   }
 
   private async pollMock(): Promise<void> {
@@ -368,7 +389,7 @@ export class SpotifyService {
     this.lastItemId = null;
     this.wasPlaying = false;
     this.ctx.hub.update((s) => {
-      s.nowPlaying = { ...emptyNowPlaying(), musicVideo: { ...s.nowPlaying.musicVideo, status: 'off', streamUrl: null, videoId: null } };
+      s.nowPlaying = { ...emptyNowPlaying(), musicVideo: { ...s.nowPlaying.musicVideo, status: 'off', streamUrl: null, videoId: null, offsetMs: 0, sync: 'none' } };
     });
   }
 

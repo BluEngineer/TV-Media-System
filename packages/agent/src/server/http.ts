@@ -144,6 +144,8 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
       s.system.name = next.name;
       s.ui.nowPlayingAutoOpen = next.ui.nowPlayingAutoOpen;
       s.ui.musicVideoDefault = next.ui.musicVideoDefault;
+      s.ui.musicVideoDim = next.ui.musicVideoDim;
+      s.ui.musicVideoArt = next.ui.musicVideoArt;
       s.ui.controllerHints = next.ui.controllerHints;
       s.system.pcWhenTvOff = next.power.pcWhenTvOff;
       s.system.measuredWakeSec = next.power.measuredWakeSec;
@@ -458,6 +460,14 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
       if (fs.existsSync(captureFile) && fs.statSync(captureFile).mtimeMs > before) return { ok: true, url: `/api/tv/capture.jpg?t=${Date.now()}` };
     }
     return reply.code(504).send({ error: 'The TV shell did not answer (is the Electron window running?)' });
+  });
+
+  /** Reloads the TV screen (the launcher page) without restarting anything else. */
+  app.post('/api/tv/reload', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    if (!ctx.shell.connected) return reply.code(409).send({ error: 'The TV shell is not connected' });
+    ctx.shell.send({ cmd: 'reload' });
+    return { ok: true };
   });
 
   app.get('/api/tv/capture.jpg', async (req, reply) => {

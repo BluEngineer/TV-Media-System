@@ -29,7 +29,8 @@ export interface MockPanelState {
   pipSound: number;
   networkStandby: number;
   autoSource: number;
-  panelOn: number;
+  /** MDC 0xF9 "panel on/off": 1 = screen off while the set stays on (as on the PH55). */
+  screenOff: number;
   editName: Record<number, number>;
   rgb: [number, number, number];
 }
@@ -63,7 +64,7 @@ const SIMPLE: Partial<Record<number, keyof MockPanelState>> = {
   [CMD.PIP_LOCATE]: 'pipLocate',
   [CMD.SOUND_SELECT]: 'pipSound',
   [CMD.NETWORK_STANDBY]: 'networkStandby',
-  [CMD.PANEL]: 'panelOn',
+  [CMD.PANEL]: 'screenOff',
 };
 
 /** Commands the panel still answers while powered off (network standby on). */
@@ -95,7 +96,7 @@ export class MockPanelServer extends EventEmitter {
     pipSound: 0,
     networkStandby: 1,
     autoSource: 0,
-    panelOn: 1,
+    screenOff: 0,
     editName: {},
     rgb: [128, 128, 128],
   };

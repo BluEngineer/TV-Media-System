@@ -51,3 +51,19 @@ test('client talks to the mock panel, coalesces writes and reports NAKs', async 
   client.stop();
   await mock.close();
 });
+
+test('a per-request timeout lets a slow command finish', async () => {
+  const mock = new MockPanelServer({ port: 0, latencyMs: 150 });
+  const port = await mock.listen();
+  const client = new MdcClient({ host: '127.0.0.1', port, timeoutMs: 50 });
+  const online = new Promise((r) => client.once('online', r));
+  client.start();
+  await online;
+
+  const input = await client.set(CMD.INPUT_SOURCE, [INPUT.HDMI2], { timeoutMs: 1000 });
+  assert.equal(input[0], INPUT.HDMI2);
+  await assert.rejects(client.get(CMD.MANUAL_LAMP), /timeout/);
+
+  client.stop();
+  await mock.close();
+});

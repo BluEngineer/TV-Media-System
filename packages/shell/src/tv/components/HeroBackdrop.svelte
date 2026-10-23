@@ -5,23 +5,43 @@
   // the soft layer is a pre-blurred image made by the agent.
   import { fade } from 'svelte/transition';
 
+  interface HeroVideo {
+    url: string;
+    offsetMs: number;
+  }
+
   interface Props {
     key: string;
     art: string | null;
+    /** Optional muted video over the art (Spotify's music video), started where the song is. */
+    video?: HeroVideo | null;
+    videoAt?: (offsetMs: number) => { t: number; playing: boolean };
     colors: string[];
     tint: [string, string];
   }
 
-  let { key, art, colors, tint }: Props = $props();
+  let { key, art, video = null, videoAt, colors, tint }: Props = $props();
 
   interface Layer {
     id: string;
+    /** key + art + video: what the layer shows. */
+    sig: string;
     art: string | null;
+    video: HeroVideo | null;
     wash: string;
+  }
+
+  function startVideo(v: HeroVideo, el: HTMLVideoElement): void {
+    const at = videoAt?.(v.offsetMs);
+    if (!at || at.t < 0 || at.t >= el.duration) return; // no frame for this moment: the art stays
+    el.currentTime = at.t;
+    if (at.playing) void el.play().catch(() => undefined);
   }
 
   let layers = $state<Layer[]>([]);
   let seq = 0;
+  /** The picture shown or being loaded. */
+  let wanted = '';
 
   function hex8(c: string, alpha: string): string {
     return /^#[0-9a-f]{6}$/i.test(c) ? c + alpha : c;
@@ -44,7 +64,22 @@
     ].join(',');
   }
 
-  async function show(k: string, a: string | null, cs: string[], t: [string, string]): Promise<void> {
+  async function show(k: string, a: string | null, v: HeroVideo | null, cs: string[], t: [string, string]): Promise<void> {
+    // The hero is rebuilt on every state update (about once a second while music plays). Only a
+    // different picture starts a new layer; otherwise just the wash may change. Restarting each
+    // time would never finish loading a remote cover, and a second layer on the same video would
+    // open a second player on the same stream, which YouTube doesn't like.
+    const sig = `${k}|${a ?? ''}|${v?.url ?? ''}`;
+    if (sig === wanted) {
+      const last = layers.at(-1);
+      const w = wash(cs, t, !!a);
+      if (last && last.sig === sig && last.wash !== w) {
+        last.wash = w;
+        layers = [...layers];
+      }
+      return;
+    }
+    wanted = sig;
     const my = ++seq;
     // Let fast D-pad scrolling settle before swapping heavy layers.
     await new Promise((r) => setTimeout(r, 90));
@@ -59,11 +94,11 @@
       }
       if (my !== seq) return;
     }
-    layers = [...layers.slice(-1), { id: `${k}#${my}`, art: a, wash: wash(cs, t, !!a) }];
+    layers = [...layers.slice(-1), { id: `${k}#${my}`, sig, art: a, video: v, wash: wash(cs, t, !!a) }];
   }
 
   $effect(() => {
-    void show(key, art, colors, tint);
+    void show(key, art, video, colors, tint);
   });
 </script>
 
@@ -71,6 +106,18 @@
   {#each layers as l (l.id)}
     <div class="layer" in:fade={{ duration: 360 }} out:fade={{ duration: 420 }}>
       {#if l.art}<img class="art" src={l.art} alt="" />{/if}
+      {#if l.video}
+        {@const v = l.video}
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video
+          class="art vid"
+          src={v.url}
+          muted
+          playsinline
+          onloadedmetadata={(e) => startVideo(v, e.currentTarget as HTMLVideoElement)}
+          onplaying={(e) => (e.currentTarget as HTMLElement).classList.add('on')}
+        ></video>
+      {/if}
       <div class="wash" style:background={l.wash}></div>
     </div>
   {/each}
@@ -97,6 +144,14 @@
     height: 80%;
     object-fit: cover;
     object-position: 60% 30%;
+  }
+  /* The video fades in over the cover once it actually plays; if it never does, the cover stays. */
+  .vid {
+    opacity: 0;
+    transition: opacity 700ms var(--ease);
+  }
+  .vid:global(.on) {
+    opacity: 1;
   }
   .wash {
     position: absolute;
