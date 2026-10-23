@@ -1,0 +1,158 @@
+// Dispatches client messages (§8) to services. Permission checks happen in ws.ts.
+
+import type { ClientMessage, NavAction, RemoteKey } from '@tvos/shared';
+import { normalizeHex } from '@tvos/shared';
+import type { Ctx } from '../ctx';
+import type { Principal } from '../auth';
+import { click, moveMouse, scroll, tapKey, typeText } from '../win/input';
+import { createLog } from '../log';
+
+const log = createLog('commands');
+
+const NAV: Partial<Record<RemoteKey, NavAction>> = { up: 'up', down: 'down', left: 'left', right: 'right', ok: 'ok', back: 'back', menu: 'menu' };
+
+function launcherInFront(ctx: Ctx): boolean {
+  const s = ctx.hub.s;
+  // A browser-previewed TV page (dev) has no window handle: treat it as in front.
+  return s.foreground.launcher || (ctx.shell.connected && !ctx.shell.pid);
+}
+
+export async function mediaControl(ctx: Ctx, action: 'playpause' | 'next' | 'prev' | 'seek' | 'stop', positionMs?: number): Promise<void> {
+  if (ctx.mpv.active) {
+    const map = { playpause: 'toggle', next: 'next', prev: 'prev', seek: 'seek', stop: 'stop' } as const;
+    return ctx.mpv.command(map[action], positionMs !== undefined ? positionMs / 1000 : undefined);
+  }
+  const np = ctx.hub.s.nowPlaying;
+  const sp = ctx.hub.s.integrations.spotify;
+  if (np.source === 'spotify' && (sp === 'connected' || sp === 'mock') && action !== 'stop') {
+    return ctx.spotify.control(action, positionMs);
+  }
+  const key = action === 'playpause' ? 'mediaplaypause' : action === 'next' ? 'medianext' : action === 'prev' ? 'mediaprev' : 'mediastop';
+  tapKey(key);
+}
+
+async function remoteKey(ctx: Ctx, key: RemoteKey): Promise<void> {
+  const step = ctx.config.get().audio.step;
+  switch (key) {
+    case 'home':
+      return ctx.tv.home();
+    case 'quick':
+      return ctx.tv.quick();
+    case 'volup':
+      return ctx.audio.step(step);
+    case 'voldown':
+      return ctx.audio.step(-step);
+    case 'mute':
+      return ctx.audio.toggleMute();
+    case 'playpause':
+    case 'next':
+    case 'prev':
+      return mediaControl(ctx, key);
+  }
+  const nav = NAV[key];
+  if (nav && launcherInFront(ctx) && !ctx.hub.s.shell.childWindow) {
+    ctx.shell.send({ cmd: 'nav', action: nav });
+    return;
+  }
+  const fg = ctx.hub.s.foreground;
+  const app = fg.appId ? ctx.apps.entry(fg.appId) : undefined;
+  const keys = app?.keys ?? {};
+  const child = ctx.hub.s.shell.childWindow;
+  const map: Partial<Record<RemoteKey, string>> = {
+    up: 'up',
+    down: 'down',
+    left: 'left',
+    right: 'right',
+    ok: keys.ok ?? 'enter',
+    back: keys.back ?? (child === 'browser' || child?.startsWith('web') ? 'browserback' : 'escape'),
+    menu: keys.menu ?? 'm',
+    enter: 'enter',
+    backspace: 'backspace',
+    tab: 'tab',
+    escape: 'escape',
+    space: 'space',
+  };
+  const k = map[key];
+  if (k) tapKey(k);
+}
+
+export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Promise<unknown> {
+  switch (msg.t) {
+    case 'ping':
+      return { serverTime: Date.now() };
+    case 'remote.key':
+      return remoteKey(ctx, msg.key);
+    case 'remote.text':
+      typeText(String(msg.text).slice(0, 2000));
+      return;
+    case 'pointer.move':
+      moveMouse(Number(msg.dx) * ctx.config.get().pointer.speed, Number(msg.dy) * ctx.config.get().pointer.speed);
+      return;
+    case 'pointer.click':
+      click(msg.button);
+      return;
+    case 'pointer.scroll':
+      scroll(Number(msg.dy) || 0, Number(msg.dx) || 0);
+      return;
+    case 'app.launch':
+      return ctx.apps.launch(msg.appId, msg.action);
+    case 'home':
+      return ctx.tv.home();
+    case 'power':
+      return ctx.tv.power(!!msg.on);
+    case 'panel.backlight':
+      return ctx.panel.setBacklight(msg.value);
+    case 'input.set':
+      return ctx.panel.setInput(msg.source);
+    case 'pip.set':
+      return ctx.panel.setPip({ on: msg.on, corner: msg.corner, size: msg.size });
+    case 'preset.apply':
+      return ctx.panel.applyPreset(msg.presetId);
+    case 'audio.output':
+      return ctx.audio.setOutput(msg.output);
+    case 'audio.gameOutput':
+      return ctx.audio.setGameAudio(msg.output);
+    case 'volume.set':
+      return ctx.audio.setVolume(msg.output, msg.value);
+    case 'volume.step':
+      return ctx.audio.step(Math.max(-10, Math.min(10, Number(msg.delta) || 0)));
+    case 'mute.toggle':
+      return ctx.audio.toggleMute(msg.output);
+    case 'night.toggle':
+      return ctx.night.toggle();
+    case 'night.set':
+      return ctx.night.set({ warmth: msg.warmth, enabled: msg.enabled });
+    case 'sleep.start':
+      return ctx.sleep.start(msg.minutes);
+    case 'sleep.cancel':
+      return ctx.sleep.cancel();
+    case 'media.control':
+      return mediaControl(ctx, msg.action, msg.positionMs);
+    case 'nowplaying.musicVideo':
+      return ctx.musicVideo.setEnabled(!!msg.enabled);
+    case 'nowplaying.videoOverride':
+      return ctx.musicVideo.override(msg.url);
+    case 'player.command':
+      return ctx.mpv.command(msg.command, msg.value);
+    case 'theme.accent': {
+      const hex = normalizeHex(msg.color);
+      if (!hex) throw new Error('Not a colour');
+      ctx.config.update((c) => {
+        c.accent = hex;
+      });
+      ctx.hub.update((s) => {
+        s.ui.accent = hex;
+      });
+      return;
+    }
+    case 'open.url':
+    case 'youtube.queue':
+      return ctx.drop.link(msg.url);
+    case 'shell.hello':
+    case 'shell.screen':
+    case 'shell.heartbeat':
+      return; // handled in ws.ts
+  }
+  log.warn('Unhandled message', { t: (msg as { t: string }).t, from: who.deviceId });
+  throw new Error('Unknown message');
+}

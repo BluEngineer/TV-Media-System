@@ -1,0 +1,174 @@
+// Shapes and defaults of the JSON files under the data dir (§7).
+
+import type { AudioOutput, Corner, NightMethod, PipSize } from '@tvos/shared';
+import { DEFAULT_ACCENT } from '@tvos/shared';
+import { DEV } from '../paths';
+
+export interface Config {
+  name: string;
+  accent: string;
+  location: { name: string; lat: number; lon: number };
+  language: 'en';
+  mdc: {
+    /** "mock" runs a built-in fake panel; "panel" talks to the real PH55. */
+    mode: 'panel' | 'mock';
+    host: string;
+    port: number;
+    displayId: number;
+    tls: boolean;
+    pin: string;
+    /** MDC input codes. The media PC arrives through an active DP→HDMI adapter, so it is an HDMI input on the panel. */
+    inputs: { media: number; game: number };
+    /** Set HDMI 2's device name to "Game" (some Samsung firmwares enable game mode for that). Verify on the PH55. */
+    gameEditName: boolean;
+    pollSec: number;
+  };
+  audio: {
+    output: AudioOutput;
+    gameAudio: AudioOutput;
+    speakersetDeviceId: string | null;
+    tvDeviceId: string | null;
+    volumes: Record<AudioOutput, number>;
+    step: number;
+  };
+  picture: { preset: string; mediaPreset: string };
+  power: {
+    pcWhenTvOff: 'always' | 'sleep';
+    sleepDelayMin: number;
+    measuredWakeSec: number | null;
+    pauseOnTvOff: boolean;
+    weeklyRestart: { enabled: boolean; day: number; time: string };
+    /** Panel power before a scheduled restart, restored after boot. */
+    restoreAfterRestart: { panelPower: 'on' | 'off'; at: number } | null;
+  };
+  schedules: { id: string; enabled: boolean; days: number[]; on: string | null; off: string | null }[];
+  ui: {
+    nowPlayingAutoOpen: boolean;
+    musicVideoDefault: boolean;
+    controllerHints: boolean;
+    pip: { corner: Corner; size: PipSize };
+  };
+  controller: {
+    globalHome: boolean;
+    xinput: boolean;
+    hid: boolean;
+    /** Also drive the launcher's navigation from the agent (if the Gamepad API misbehaves). */
+    agentNav: boolean;
+    repeatDelayMs: number;
+    repeatRateMs: number;
+  };
+  pointer: { speed: number };
+  network: { port: number; bind: string; publicUrl: string; tailscaleUrl: string };
+  guests: { hours: number };
+  sleepTimer: { defaultMinutes: number; options: number[] };
+  integrations: {
+    spotify: { clientId: string; redirectUri: string; deviceName: string; mock: boolean };
+    stremio: { mock: boolean; email: string };
+    twitch: { clientId: string; mock: boolean };
+    youtube: { url: string; userAgent: string };
+    ytdlp: { path: string; autoUpdate: boolean; format: string; lastUpdate: number | null };
+    mpv: { path: string; args: string[] };
+    ffmpeg: { path: string };
+  };
+  media: {
+    photoRoots: { name: string; path: string }[];
+    videoRoots: { name: string; path: string }[];
+    slideshowSec: number;
+  };
+}
+
+export const TV_USER_AGENT =
+  'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36';
+
+export function defaultConfig(): Config {
+  return {
+    name: 'Living room',
+    accent: DEFAULT_ACCENT,
+    location: { name: 'Amsterdam', lat: 52.37, lon: 4.89 },
+    language: 'en',
+    mdc: {
+      mode: DEV ? 'mock' : 'panel',
+      host: '10.0.0.2',
+      port: 1515,
+      displayId: 0,
+      tls: false,
+      pin: '',
+      inputs: { media: 0x21, game: 0x23 },
+      gameEditName: false,
+      pollSec: 10,
+    },
+    audio: {
+      output: 'speakerset',
+      gameAudio: 'tv',
+      speakersetDeviceId: null,
+      tvDeviceId: null,
+      volumes: { speakerset: 30, tv: 20 },
+      step: 2,
+    },
+    picture: { preset: 'standard', mediaPreset: 'standard' },
+    power: {
+      pcWhenTvOff: 'always',
+      sleepDelayMin: 5,
+      measuredWakeSec: null,
+      pauseOnTvOff: true,
+      weeklyRestart: { enabled: true, day: 1, time: '04:00' },
+      restoreAfterRestart: null,
+    },
+    schedules: [],
+    ui: { nowPlayingAutoOpen: true, musicVideoDefault: false, controllerHints: false, pip: { corner: 'br', size: 'small' } },
+    controller: { globalHome: true, xinput: true, hid: true, agentNav: false, repeatDelayMs: 380, repeatRateMs: 110 },
+    pointer: { speed: 1.6 },
+    network: { port: 8420, bind: '0.0.0.0', publicUrl: '', tailscaleUrl: '' },
+    guests: { hours: 6 },
+    sleepTimer: { defaultMinutes: 30, options: [15, 30, 45, 60, 90] },
+    integrations: {
+      spotify: { clientId: '', redirectUri: 'http://127.0.0.1:8420/api/spotify/callback', deviceName: '', mock: DEV },
+      stremio: { mock: DEV, email: '' },
+      twitch: { clientId: '', mock: DEV },
+      youtube: { url: 'https://www.youtube.com/tv', userAgent: TV_USER_AGENT },
+      ytdlp: { path: '', autoUpdate: true, format: 'bestvideo[vcodec!^=av01][height<=2160]', lastUpdate: null },
+      mpv: { path: '', args: [] },
+      ffmpeg: { path: '' },
+    },
+    media: { photoRoots: [], videoRoots: [], slideshowSec: 8 },
+  };
+}
+
+export interface NightConfig {
+  enabled: boolean;
+  method: NightMethod;
+  warmth: number;
+  from: string;
+  to: string;
+  override: { state: 'on' | 'off'; until: string } | null;
+}
+
+export function defaultNight(): NightConfig {
+  return { enabled: true, method: 'tone', warmth: 60, from: 'sunset', to: '07:00', override: null };
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  role: 'owner' | 'guest';
+  tokenHash: string;
+  createdAt: number;
+  lastSeen: number | null;
+  expiresAt: number | null;
+}
+
+export interface DevicesFile {
+  devices: Device[];
+}
+
+export interface Secrets {
+  spotify?: { accessToken: string; refreshToken: string; expiresAt: number };
+  stremio?: { authKey: string; email: string };
+  twitch?: { accessToken: string; refreshToken: string; expiresAt: number; userId?: string };
+  steamgriddbKey?: string;
+  tmdbKey?: string;
+}
+
+export interface MusicVideoCache {
+  [trackKey: string]: { videoId: string | null; manual: boolean; at: number };
+}

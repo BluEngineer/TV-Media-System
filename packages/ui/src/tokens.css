@@ -1,0 +1,137 @@
+/* TV OS design tokens (§6). Every visual value lives here so themes can swap them later. */
+@import '@fontsource/instrument-sans/400.css';
+@import '@fontsource/instrument-sans/500.css';
+@import '@fontsource/instrument-sans/600.css';
+
+:root {
+  color-scheme: dark;
+  --font: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --bg: #08090b;
+  --surface: #121317;
+  --surface-2: #181a1f;
+  --line: rgba(236, 238, 242, 0.08);
+  --line-strong: rgba(236, 238, 242, 0.18);
+  --line-focus: rgba(236, 238, 242, 0.3);
+  --text: #eceef2;
+  --text-2: rgba(236, 238, 242, 0.8);
+  --text-3: rgba(236, 238, 242, 0.6);
+  --text-4: rgba(236, 238, 242, 0.42);
+  --white: #ffffff;
+
+  /* Accent (user-selectable, §5.22); derived values are set from JS. */
+  --accent: #c6f432;
+  --accent-fg: #08090b;
+  --accent-glow: rgba(198, 244, 50, 0.45);
+  --accent-soft: rgba(198, 244, 50, 0.14);
+  --accent-line: rgba(198, 244, 50, 0.6);
+
+  --night: #ff9d57;
+  --night-2: #ffb27a;
+  --danger: #ff6b5a;
+  --ok: #7ad48a;
+
+  --r-1: 2px;
+  --r-2: 3px;
+  --r-3: 4px;
+  --r-4: 6px;
+
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-fast: 160ms;
+  --t-med: 260ms;
+  --t-slow: 380ms;
+
+  --label-tracking: 0.2em;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  height: 3rem;
+  padding: 0 1.6rem;
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-focus);
+  background: transparent;
+  color: var(--white);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--t-fast) var(--ease),
+    border-color var(--t-fast) var(--ease),
+    transform var(--t-fast) var(--ease);
+}
+
+.btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Focus ring for the TV focus engine (and keyboard focus elsewhere). */
+.focused,
+[data-focused='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

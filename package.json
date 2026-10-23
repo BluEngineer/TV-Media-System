@@ -1,0 +1,41 @@
+{
+  "name": "tvos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TV OS for Windows: launcher, phone remote, Samsung MDC panel control",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "packages/mdc",
+    "packages/ui",
+    "packages/agent",
+    "packages/shell",
+    "packages/phone",
+    "packages/admin",
+    "packages/watchdog"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "node scripts/dev.mjs --no-electron",
+    "build": "npm run build:web && npm run build:agent && npm run build:shell && npm run build:watchdog",
+    "build:web": "npm run build -w @tvos/shell && npm run build -w @tvos/phone && npm run build -w @tvos/admin",
+    "build:agent": "npm run build -w @tvos/agent",
+    "build:shell": "npm run build:main -w @tvos/shell",
+    "build:watchdog": "npm run build -w @tvos/watchdog",
+    "start": "node packages/watchdog/dist/supervisor.js",
+    "mock-mdc": "npm run mock -w @tvos/mdc",
+    "test": "node --import tsx --test packages/shared/test/*.test.ts packages/mdc/test/*.test.ts packages/agent/test/*.test.ts",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/mdc && tsc -p packages/agent && tsc -p packages/watchdog && tsc -p packages/shell/tsconfig.main.json"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "svelte-check": "^4.7.7",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0"
+  },
+  "allowScripts": {
+    "koffi@3.3.3": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true
+  }
+}

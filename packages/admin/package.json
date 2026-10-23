@@ -1,0 +1,16 @@
+{
+  "name": "@tvos/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Advanced Settings (mouse + keyboard), served by the agent at /admin",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "svelte": "^5.57.2",
+    "vite": "^8.3.5"
+  }
+}

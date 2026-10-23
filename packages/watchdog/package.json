@@ -1,0 +1,11 @@
+{
+  "name": "@tvos/watchdog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Supervisor (user session) that keeps agent and shell alive, plus a Windows service that keeps the supervisor alive",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/supervisor.js"
+  }
+}

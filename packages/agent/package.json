@@ -1,0 +1,29 @@
+{
+  "name": "@tvos/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TV OS agent: HTTP/WebSocket API, panel control, input injection, integrations",
+  "main": "src/main.ts",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/main.ts",
+    "start": "node dist/agent.js",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^10.1.6",
+    "@fastify/static": "^10.1.7",
+    "fastify": "^5.12.7",
+    "koffi": "^3.3.3",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.5",
+    "suncalc": "^2.1.1",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "@types/qrcode": "^1.5.6",
+    "@types/suncalc": "^1.9.2",
+    "@types/ws": "^8.18.2"
+  }
+}

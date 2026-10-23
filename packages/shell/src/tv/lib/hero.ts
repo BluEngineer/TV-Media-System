@@ -1,0 +1,134 @@
+// What the Home hero says and does for the focused tile (§5.2).
+
+import { DEFAULT_HERO, type AppTile, type ContinueItem, type TvState } from '@tvos/shared';
+
+export type HeroAction =
+  | { kind: 'launch'; appId: string; action?: string }
+  | { kind: 'screen'; screen: string; params?: Record<string, unknown> }
+  | { kind: 'tab'; tab: string }
+  | { kind: 'musicVideo' }
+  | { kind: 'input'; source: 'game' | 'media' }
+  | { kind: 'admin' };
+
+export interface HeroButton {
+  label: string;
+  action: HeroAction;
+}
+
+export interface HeroContent {
+  key: string;
+  eyebrow: string;
+  title: string;
+  line: string;
+  primary: HeroButton | null;
+  secondary: HeroButton | null;
+  art: string | null;
+  colors: string[];
+  tint: [string, string];
+}
+
+export const ADD_TILE: AppTile = {
+  id: 'add',
+  name: 'Add',
+  type: 'internal',
+  icon: 'add',
+  tint: ['#22252c', '#16181d'],
+  available: true,
+  running: false,
+  art: { hero: null, hero4k: null, heroBlur: null, logo: null, grid: null, colors: [] },
+};
+
+export function heroForCw(item: ContinueItem): HeroContent {
+  return {
+    key: `cw:${item.id}`,
+    eyebrow: 'Continue watching',
+    title: item.title,
+    line: item.meta,
+    primary: { label: 'Resume', action: { kind: 'launch', appId: 'stremio', action: `resume:${item.id}` } },
+    secondary: { label: 'Open Stremio', action: { kind: 'launch', appId: 'stremio', action: 'open' } },
+    art: item.backdrop,
+    colors: [],
+    tint: ['#5b3cc4', '#1f6fd1'],
+  };
+}
+
+export function heroForApp(app: AppTile, s: TvState, use4k: boolean): HeroContent {
+  const d = DEFAULT_HERO[app.id] ?? { eyebrow: app.type === 'web' ? 'Shortcut' : 'App', line: '', primary: 'Open' };
+  const base: HeroContent = {
+    key: `app:${app.id}`,
+    eyebrow: d.eyebrow,
+    title: app.name,
+    line: d.line,
+    primary: { label: d.primary, action: { kind: 'launch', appId: app.id } },
+    secondary: d.secondary ? { label: d.secondary, action: { kind: 'launch', appId: app.id, action: 'secondary' } } : null,
+    art: (use4k && app.art.hero4k) || app.art.hero,
+    colors: app.art.colors,
+    tint: app.tint,
+  };
+
+  switch (app.id) {
+    case 'stremio': {
+      const cw = s.continueWatching[0];
+      if (cw) {
+        base.eyebrow = 'Resume';
+        base.line = `${cw.title}${cw.meta ? ' · ' + cw.meta : ''}`;
+        base.primary = { label: 'Resume', action: { kind: 'launch', appId: 'stremio', action: `resume:${cw.id}` } };
+      } else base.primary = { label: 'Open Stremio', action: { kind: 'launch', appId: 'stremio', action: 'open' } };
+      base.secondary = cw ? { label: 'Open Stremio', action: { kind: 'launch', appId: 'stremio', action: 'open' } } : null;
+      break;
+    }
+    case 'twitch': {
+      const live = s.integrations.twitchLive;
+      base.primary = { label: live.length ? 'Watch' : 'Open', action: live.length ? { kind: 'screen', screen: 'twitch', params: { channel: live[0].userLogin } } : { kind: 'screen', screen: 'twitch' } };
+      base.secondary = { label: 'All followed', action: { kind: 'screen', screen: 'twitch' } };
+      if (live.length) {
+        base.eyebrow = `Following · ${live.length} live`;
+        base.line = `${live[0].userName} is live — ${live[0].title}`;
+      } else if (s.integrations.twitch === 'unconfigured' || s.integrations.twitch === 'disconnected') {
+        base.line = 'Connect Twitch in Advanced Settings to see who is live';
+      } else base.line = 'Nobody you follow is live right now';
+      break;
+    }
+    case 'spotify': {
+      const np = s.nowPlaying;
+      base.primary = { label: 'Now Playing', action: { kind: 'screen', screen: 'nowplaying' } };
+      if (np.source === 'spotify' && np.title) {
+        base.eyebrow = np.playing ? 'Now playing' : 'Paused';
+        base.line = `${np.title} — ${np.artist}`;
+        base.secondary = { label: `Music video · ${np.musicVideo.enabled ? 'On' : 'Off'}`, action: { kind: 'musicVideo' } };
+      } else {
+        base.secondary = { label: 'Open Spotify', action: { kind: 'launch', appId: 'spotify', action: 'open' } };
+      }
+      break;
+    }
+    case 'photos':
+      base.primary = { label: 'Browse', action: { kind: 'tab', tab: 'photos' } };
+      base.secondary = { label: 'Slideshow', action: { kind: 'screen', screen: 'browse', params: { kind: 'photos', slideshow: true } } };
+      break;
+    case 'browser':
+      base.secondary = { label: 'Add shortcut', action: { kind: 'screen', screen: 'add' } };
+      break;
+    case 'moonlight':
+      base.secondary = { label: s.panel.input === 'game' ? 'Back to Media PC' : 'Use HDMI 2', action: { kind: 'input', source: s.panel.input === 'game' ? 'media' : 'game' } };
+      break;
+    case 'studio':
+      base.primary = { label: 'Preview', action: { kind: 'tab', tab: 'decor' } };
+      break;
+    case 'add':
+      base.eyebrow = 'Customise';
+      base.line = 'Add a web shortcut to Home, or manage apps and art in Advanced Settings';
+      base.primary = { label: 'Add shortcut', action: { kind: 'screen', screen: 'add' } };
+      base.secondary = { label: 'Advanced settings', action: { kind: 'admin' } };
+      break;
+  }
+  if (app.type === 'web') {
+    base.eyebrow = 'Shortcut';
+    base.secondary = null;
+  }
+  if (!app.available) {
+    base.eyebrow = 'Not installed';
+    base.line = `${app.name} was not found on this PC. Set its path in Advanced Settings → Apps.`;
+    base.secondary = { label: 'Advanced settings', action: { kind: 'admin' } };
+  }
+  return base;
+}

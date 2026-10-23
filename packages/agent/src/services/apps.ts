@@ -1,0 +1,283 @@
+// App tiles, launching and focus return (§5.4). Apps are configured entries in
+// apps.json; exe apps are spawned and their main window brought to the front,
+// internal apps are screens or Electron windows in the shell.
+
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { DEFAULT_APPS, DEFAULT_HERO, type AppEntry, type AppTile } from '@tvos/shared';
+import type { Ctx } from '../ctx';
+import { createLog, errMsg } from '../log';
+import { resolveCommand, expandEnv } from '../win/tools';
+import { closeWindow, findWindow, focusWindow, topLevelWindows } from '../win/windows';
+
+const log = createLog('apps');
+
+/** Pseudo apps that can be in front but aren't tiles. */
+const PSEUDO: AppEntry[] = [
+  { id: 'mpv', name: 'Video player', type: 'internal', processNames: ['mpv.exe'], keys: { ok: 'space', back: 'q', playpause: 'space' }, padKeys: true },
+];
+
+export class AppService {
+  private resolved = new Map<string, string | null>();
+  private launched = new Map<string, number>();
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(private ctx: Ctx) {}
+
+  start(): void {
+    this.ensureDefaults();
+    this.publish();
+    this.ctx.appsStore.on('change', () => {
+      this.resolved.clear();
+      this.publish();
+    });
+    this.timer = setInterval(() => this.refreshRunning(), 4000);
+    this.ctx.foreground.on('change', (_w, prev) => this.onForegroundChange(prev));
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  private ensureDefaults(): void {
+    const list = this.ctx.appsStore.get();
+    const missing = DEFAULT_APPS.filter((d) => !list.some((a) => a.id === d.id));
+    if (missing.length && list.length === 0) this.ctx.appsStore.set(DEFAULT_APPS.map((a, i) => ({ ...a, order: i })));
+  }
+
+  entries(): AppEntry[] {
+    return [...this.ctx.appsStore.get()].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  }
+
+  entry(id: string): AppEntry | undefined {
+    return this.ctx.appsStore.get().find((a) => a.id === id) ?? PSEUDO.find((a) => a.id === id);
+  }
+
+  appIdForExe(exeName: string): string | null {
+    const all = [...this.ctx.appsStore.get(), ...PSEUDO];
+    return all.find((a) => a.processNames?.some((p) => p.toLowerCase() === exeName))?.id ?? null;
+  }
+
+  /** Resolved executable path (or shell: URI) for an exe app, null when not installed. */
+  executable(app: AppEntry): string | null {
+    if (app.type !== 'exe' && app.type !== 'uwp') return null;
+    if (this.resolved.has(app.id)) return this.resolved.get(app.id)!;
+    let hit: string | null = null;
+    for (const c of [app.command, ...(app.candidates ?? [])]) {
+      if (!c) continue;
+      hit = resolveCommand(c);
+      if (hit) break;
+    }
+    this.resolved.set(app.id, hit);
+    return hit;
+  }
+
+  private tile(app: AppEntry): AppTile {
+    const available = app.type === 'exe' || app.type === 'uwp' ? !!this.executable(app) : true;
+    return {
+      id: app.id,
+      name: app.name,
+      type: app.type,
+      icon: app.icon ?? (app.type === 'web' ? 'web' : 'app'),
+      tint: app.tint ?? ['#2a2f3a', '#15181e'],
+      available,
+      running: false,
+      art: this.ctx.art?.artFor(app.id) ?? { hero: null, hero4k: null, heroBlur: null, logo: null, grid: null, colors: [] },
+    };
+  }
+
+  publish(): void {
+    const tiles = this.entries().filter((a) => !a.hidden).map((a) => this.tile(a));
+    this.ctx.hub.update((s) => {
+      s.apps = tiles;
+    });
+    this.refreshRunning();
+  }
+
+  private refreshRunning(): void {
+    const windows = topLevelWindows();
+    const names = new Set(windows.map((w) => w.exeName));
+    const running = new Set(
+      this.entries()
+        .filter((a) => a.processNames?.some((p) => names.has(p.toLowerCase())))
+        .map((a) => a.id),
+    );
+    const child = this.ctx.hub.s.shell.childWindow;
+    if (child) running.add(child);
+    const changed = this.ctx.hub.s.apps.some((t) => t.running !== running.has(t.id));
+    if (changed) {
+      this.ctx.hub.update((s) => {
+        for (const t of s.apps) t.running = running.has(t.id);
+      });
+    }
+  }
+
+  hero(id: string) {
+    const app = this.entry(id);
+    return { ...(DEFAULT_HERO[id] ?? { eyebrow: app?.type === 'web' ? 'Shortcut' : 'App', line: app?.url ?? '', primary: 'Open' }), ...(app?.hero ?? {}) };
+  }
+
+  async launch(id: string, action?: string): Promise<void> {
+    const app = this.entry(id);
+    if (!app) throw new Error(`Unknown app ${id}`);
+    log.info('Launch', { id, action });
+    const shell = this.ctx.shell;
+
+    switch (app.type) {
+      case 'web':
+        shell.send({ cmd: 'openWindow', kind: 'web', url: app.url ?? 'about:blank', appId: app.id, toolbar: false });
+        return;
+      case 'url':
+        shell.send({ cmd: 'openWindow', kind: 'browser', url: app.url ?? 'about:blank', appId: app.id, toolbar: true });
+        return;
+      case 'internal':
+        return this.launchInternal(app, action);
+      case 'uwp':
+      case 'exe': {
+        if (app.id === 'spotify' && action !== 'open') {
+          shell.send({ cmd: 'screen', screen: 'nowplaying' });
+          this.ctx.tv.focusLauncher();
+          return;
+        }
+        if (app.id === 'stremio' && action?.startsWith('resume')) {
+          const wanted = action.split(':')[1];
+          const cw = this.ctx.hub.s.continueWatching;
+          const item = wanted ? cw.find((i) => i.id === wanted) : cw[0];
+          if (item?.deepLink) {
+            if (!this.executable(app)) throw new Error('Stremio is not installed');
+            return this.openUri(item.deepLink);
+          }
+        }
+        if (app.id === 'moonlight' && action === 'secondary') {
+          await this.ctx.panel.setInput('game');
+          return;
+        }
+        return this.launchExe(app);
+      }
+    }
+  }
+
+  private async launchInternal(app: AppEntry, action?: string): Promise<void> {
+    const shell = this.ctx.shell;
+    const cfg = this.ctx.config.get();
+    switch (app.command) {
+      case 'youtube': {
+        const url = action === 'secondary' ? `${cfg.integrations.youtube.url}#/settings` : cfg.integrations.youtube.url;
+        shell.send({ cmd: 'openWindow', kind: 'youtube', url, appId: 'youtube', userAgent: cfg.integrations.youtube.userAgent });
+        return;
+      }
+      case 'browser':
+        shell.send({ cmd: 'openWindow', kind: 'browser', url: app.url ?? 'https://www.google.com', appId: 'browser', toolbar: true });
+        return;
+      case 'twitch':
+        shell.send({ cmd: 'screen', screen: 'twitch' });
+        break;
+      case 'photos':
+        shell.send({ cmd: 'screen', screen: 'photos', params: { slideshow: action === 'secondary' } });
+        break;
+      case 'decor':
+        shell.send({ cmd: 'screen', screen: 'decor' });
+        break;
+      default:
+        shell.send({ cmd: 'screen', screen: app.command ?? 'home' });
+    }
+    this.ctx.tv.focusLauncher();
+  }
+
+  private async launchExe(app: AppEntry): Promise<void> {
+    const exe = this.executable(app);
+    if (!exe) throw new Error(`${app.name} is not installed (looked for ${app.command})`);
+    // Already running: just bring it forward.
+    const existing = findWindow({ exeNames: app.processNames, pids: this.launched.has(app.id) ? [this.launched.get(app.id)!] : [] });
+    if (existing) {
+      focusWindow(existing.hwnd);
+      // Windows sometimes hands focus back (e.g. to a window that was just created); try once more.
+      setTimeout(() => {
+        if (this.ctx.foreground.current?.hwnd !== existing.hwnd) focusWindow(existing.hwnd);
+      }, 450);
+      return;
+    }
+    if (exe.startsWith('shell:')) {
+      spawn('explorer.exe', [exe], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      const child = spawn(exe, (app.args ?? []).map(expandEnv), { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
+      child.on('error', (e) => log.error('Launch failed', { id: app.id, error: errMsg(e) }));
+      if (child.pid) this.launched.set(app.id, child.pid);
+      child.on('exit', () => this.onAppExit(app.id));
+      child.unref();
+    }
+    // Wait for its window, then focus it (launchers like Spotify spawn other processes).
+    const until = Date.now() + 20_000;
+    while (Date.now() < until) {
+      await sleep(300);
+      const w = findWindow({ exeNames: app.processNames, pids: this.launched.has(app.id) ? [this.launched.get(app.id)!] : [] });
+      if (w) {
+        focusWindow(w.hwnd);
+        setTimeout(() => focusWindow(w.hwnd), 600); // some apps steal focus back to a splash
+        return;
+      }
+    }
+    log.warn('App window did not appear', { id: app.id });
+  }
+
+  openUri(uri: string): void {
+    log.info('Open URI', { uri });
+    spawn('explorer.exe', [uri], { detached: true, stdio: 'ignore' }).unref();
+  }
+
+  private onAppExit(id: string): void {
+    this.launched.delete(id);
+    if (this.ctx.hub.s.foreground.appId === id || !this.ctx.foreground.current) {
+      log.info('App exited, back to launcher', { id });
+      this.ctx.tv.home();
+    }
+  }
+
+  /** Foreground went from an app to nothing (closed window): return to the launcher. */
+  private onForegroundChange(prev: { exeName: string } | null): void {
+    const now = this.ctx.foreground.current;
+    if (prev && now && now.exeName === 'explorer.exe' && this.appIdForExe(prev.exeName)) {
+      setTimeout(() => {
+        if (this.ctx.foreground.current?.exeName === 'explorer.exe') this.ctx.tv.focusLauncher();
+      }, 700);
+    }
+  }
+
+  /** On Home: close the app in front unless it should keep running (§5.4). */
+  closeForegroundIfNotKeepAlive(): void {
+    const fg = this.ctx.foreground.current;
+    if (!fg || this.ctx.foreground.isLauncher(fg)) return;
+    const id = this.appIdForExe(fg.exeName);
+    const app = id ? this.entry(id) : undefined;
+    if (app && !app.keepAlive && app.id !== 'mpv' && app.type === 'exe') {
+      log.info('Closing app on Home', { id });
+      closeWindow(fg.hwnd);
+    }
+  }
+
+  // ───── Web shortcuts (Add tile) ─────
+
+  addShortcut(name: string, url: string): AppEntry {
+    let u = url.trim();
+    if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
+    const parsed = new URL(u);
+    const id = `web-${parsed.hostname.replace(/[^a-z0-9]+/gi, '-')}-${Date.now().toString(36).slice(-4)}`;
+    const entry: AppEntry = {
+      id,
+      name: name.trim() || parsed.hostname.replace(/^www\./, ''),
+      type: 'web',
+      url: u,
+      icon: 'web',
+      tint: ['#33404f', '#1a2029'],
+      order: this.entries().length,
+    };
+    this.ctx.appsStore.update((list) => {
+      list.push(entry);
+    });
+    return entry;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}

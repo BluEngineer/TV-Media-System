@@ -1,0 +1,76 @@
+/* Phone globals: no rubber-band, no tap highlight, no text selection on controls. */
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  font-size: 16px;
+}
+
+body {
+  touch-action: manipulation;
+}
+
+button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.screen {
+  padding: 0.25rem 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  padding: 1rem;
+}
+
+.pbtn {
+  height: 2.875rem;
+  padding: 0 1rem;
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.pbtn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.pbtn:active {
+  transform: scale(0.97);
+}
+
+.field {
+  height: 2.875rem;
+  padding: 0 0.875rem;
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  width: 100%;
+}
+
+.muted {
+  color: var(--text-3);
+}
+
+.h-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}

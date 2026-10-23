@@ -1,0 +1,20 @@
+{
+  "name": "@tvos/shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Electron TV shell: fullscreen launcher window (renderer served by the agent at /tv)",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "build:main": "node build-main.mjs",
+    "electron": "node build-main.mjs && electron ."
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "electron": "^44.9.3",
+    "svelte": "^5.57.2",
+    "vite": "^8.3.5"
+  }
+}

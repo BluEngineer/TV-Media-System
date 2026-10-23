@@ -1,0 +1,366 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { fade, fly } from 'svelte/transition';
+  import type { ShellCommand } from '@tvos/shared';
+  import { applyAccent, createClient, focus, focusLayer, QuickPanel, releaseLayer } from '@tvos/ui';
+  import { bridge, openWindow } from './lib/bridge';
+  import { installInput, screenHandlers, type Action } from './lib/nav';
+  import Home from './screens/Home.svelte';
+  import NowPlaying from './screens/NowPlaying.svelte';
+  import Twitch from './screens/Twitch.svelte';
+  import Browse from './screens/Browse.svelte';
+  import Settings from './screens/Settings.svelte';
+  import AddShortcut from './screens/AddShortcut.svelte';
+  import PhotoView from './screens/PhotoView.svelte';
+  import PairOverlay from './overlays/PairOverlay.svelte';
+  import VirtualPanel from './overlays/VirtualPanel.svelte';
+  import Splash from './overlays/Splash.svelte';
+
+  type Screen =
+    | { name: 'home' }
+    | { name: 'nowplaying' }
+    | { name: 'twitch'; channel?: string }
+    | { name: 'browse'; kind: 'photos' | 'videos'; root: number; path: string; slideshow?: boolean }
+    | { name: 'settings' }
+    | { name: 'add' }
+    | { name: 'photo'; url: string; title?: string };
+
+  const client = createClient({
+    as: bridge ? undefined : 'shell',
+    tokenProvider: bridge ? async () => (await bridge.info()).token : undefined,
+  });
+  const st = client.state;
+  const status = client.status;
+
+  let stack = $state<Screen[]>([{ name: 'home' }]);
+  let tab = $state('home');
+  let quickOpen = $state(false);
+  let quickReturn = false;
+  let quickEl: HTMLElement | undefined = $state();
+  let pairEl: HTMLElement | undefined = $state();
+  let pair = $state<'owner' | 'guest' | null>(null);
+  let idle = $state(false);
+  let toast = $state<string | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastActivity = $state(Date.now());
+  let shellInfo: { hwnd: number | null; pid: number | null; version: string } = { hwnd: null, pid: null, version: '0.1.0' };
+
+  const current = $derived(stack[stack.length - 1]);
+
+  function notify(text: string): void {
+    toast = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 3500);
+  }
+
+  function go(screen: Screen): void {
+    quickOpen = false;
+    if (screen.name === 'home') {
+      stack = [{ name: 'home' }];
+      return;
+    }
+    stack = [...stack.filter((s) => s.name !== screen.name), screen];
+  }
+
+  function closePair(): void {
+    releaseLayer(pairEl);
+    pair = null;
+  }
+
+  function back(): void {
+    if (pair) {
+      closePair();
+      return;
+    }
+    if (quickOpen) {
+      closeQuick();
+      return;
+    }
+    if (stack.length > 1) stack = stack.slice(0, -1);
+    else if (tab !== 'home') tab = 'home';
+  }
+
+  function openQuick(fromAgent = false): void {
+    quickReturn = fromAgent;
+    quickOpen = true;
+  }
+
+  function closeQuick(): void {
+    releaseLayer(quickEl);
+    quickOpen = false;
+    if (quickReturn) {
+      quickReturn = false;
+      client.send({ t: 'shell.screen', screen: 'quick-closed' });
+    }
+  }
+
+  function goHome(): void {
+    pair = null;
+    quickOpen = false;
+    quickReturn = false;
+    stack = [{ name: 'home' }];
+    tab = 'home';
+    bridge?.closeWindows(['youtube']);
+    queueMicrotask(() => focus.focusById('app:' + ($st?.apps[0]?.id ?? 'stremio')));
+  }
+
+  function dispatch(a: Action): void {
+    lastActivity = Date.now();
+    if (idle) {
+      if (a === 'ok' || a === 'home') client.send({ t: 'power', on: true });
+      return;
+    }
+    if (a === 'home') {
+      client.send({ t: 'home' });
+      return;
+    }
+    if (a === 'playpause') {
+      client.send({ t: 'media.control', action: 'playpause' });
+      return;
+    }
+    if (a === 'quick') {
+      if (quickOpen) closeQuick();
+      else openQuick();
+      return;
+    }
+    if (!quickOpen && !pair && screenHandlers(a)) return;
+    switch (a) {
+      case 'up':
+      case 'down':
+      case 'left':
+      case 'right':
+        focus.move(a);
+        break;
+      case 'ok':
+        focus.select();
+        break;
+      case 'back':
+        if (!focus.back()) back();
+        break;
+      case 'menu':
+        if (current.name === 'home') openQuick();
+        break;
+    }
+  }
+
+  function onShell(cmd: ShellCommand): void {
+    switch (cmd.cmd) {
+      case 'nav':
+        dispatch(cmd.action);
+        break;
+      case 'home':
+        goHome();
+        break;
+      case 'quick':
+        if (cmd.open === true) openQuick(true);
+        else if (quickOpen) closeQuick();
+        else openQuick();
+        break;
+      case 'screen':
+        if (cmd.screen === 'nowplaying') go({ name: 'nowplaying' });
+        else if (cmd.screen === 'twitch') go({ name: 'twitch', channel: cmd.params?.channel as string | undefined });
+        else if (cmd.screen === 'photos') {
+          if (cmd.params?.slideshow) go({ name: 'browse', kind: 'photos', root: 0, path: '', slideshow: true });
+          else {
+            go({ name: 'home' });
+            tab = 'photos';
+          }
+        } else if (cmd.screen === 'decor') {
+          go({ name: 'home' });
+          tab = 'decor';
+        } else if (cmd.screen === 'settings') go({ name: 'settings' });
+        else go({ name: 'home' });
+        break;
+      case 'openWindow':
+        openWindow({ kind: cmd.kind, url: cmd.url, appId: cmd.appId, userAgent: cmd.userAgent, toolbar: cmd.toolbar });
+        break;
+      case 'closeWindows':
+        bridge?.closeWindows(cmd.keep);
+        break;
+      case 'showPhoto':
+        go({ name: 'photo', url: cmd.url, title: cmd.title });
+        break;
+      case 'idle':
+        idle = cmd.on;
+        if (cmd.on) quickOpen = false;
+        break;
+      case 'notice':
+        notify(cmd.text);
+        break;
+      case 'reload':
+        location.reload();
+        break;
+    }
+  }
+
+  // Tell the agent which screen is up (it uses this for Spotify auto-open and polling rates).
+  $effect(() => {
+    const screen = quickOpen ? 'quick' : current.name === 'home' ? (tab === 'home' ? 'home' : `home:${tab}`) : current.name;
+    if ($status === 'open') client.send({ t: 'shell.screen', screen });
+  });
+
+  $effect(() => {
+    if ($st?.ui.accent) applyAccent($st.ui.accent);
+  });
+
+  $effect(() => {
+    if ($status === 'open') client.send({ t: 'shell.hello', ...shellInfo });
+  });
+
+  onMount(() => {
+    let alive = true;
+    let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+    const stopInput = installInput({
+      dispatch,
+      agentHandlesHome: () => !!$st?.controller.globalHome,
+      onActivity: () => (lastActivity = Date.now()),
+    });
+    const offShell = client.onShell(onShell);
+    const onMouse = () => {
+      document.body.classList.remove('hide-cursor');
+      clearTimeout(cursorTimer);
+      cursorTimer = setTimeout(() => document.body.classList.add('hide-cursor'), 2500);
+    };
+    window.addEventListener('mousemove', onMouse);
+    onMouse();
+
+    void (async () => {
+      if (bridge) {
+        const info = await bridge.info();
+        shellInfo = { hwnd: info.hwnd, pid: info.pid, version: info.version };
+        if (info.token) client.setToken(info.token);
+        bridge.onChild((id) => client.send({ t: 'shell.screen', screen: current.name, childWindow: id }));
+      }
+      if (alive) await client.start();
+    })();
+
+    const hb = setInterval(() => client.send({ t: 'shell.heartbeat' }), 10_000);
+    return () => {
+      alive = false;
+      stopInput();
+      offShell();
+      clearInterval(hb);
+      window.removeEventListener('mousemove', onMouse);
+    };
+  });
+</script>
+
+<div class="tv">
+  {#if !$st}
+    <Splash status={$status} />
+  {:else}
+    {@const s = $st}
+    <div class="stage" class:behind={quickOpen}>
+      {#if current.name === 'home'}
+        <Home
+          {s}
+          {client}
+          bind:tab
+          onopen={(scr) => go(scr as Screen)}
+          onquick={() => openQuick()}
+          {notify}
+        />
+      {:else if current.name === 'nowplaying'}
+        <NowPlaying {s} {client} {lastActivity} {notify} />
+      {:else if current.name === 'twitch'}
+        <Twitch {s} channel={current.channel} {notify} />
+      {:else if current.name === 'browse'}
+        <Browse {client} kind={current.kind} root={current.root} path={current.path} slideshow={current.slideshow} {notify} />
+      {:else if current.name === 'settings'}
+        <Settings {s} {client} onpair={(k) => (pair = k)} {notify} />
+      {:else if current.name === 'add'}
+        <AddShortcut {client} ondone={back} {notify} />
+      {:else if current.name === 'photo'}
+        <PhotoView url={current.url} title={current.title} />
+      {/if}
+    </div>
+
+    {#if quickOpen}
+      <div class="scrim" transition:fade={{ duration: 200 }}></div>
+      <aside class="quick" bind:this={quickEl} use:focusLayer transition:fly={{ x: 40, duration: 260 }}>
+        <QuickPanel
+          {s}
+          {client}
+          size="tv"
+          onsettings={() => {
+            closeQuick();
+            go({ name: 'settings' });
+          }}
+        />
+      </aside>
+    {/if}
+
+    {#if pair}
+      <div bind:this={pairEl}>
+        <PairOverlay {client} kind={pair} onclose={closePair} />
+      </div>
+    {/if}
+
+    {#if s.panel.mock}
+      <VirtualPanel {s} />
+    {/if}
+
+    {#if idle && !s.panel.mock}
+      <div class="idle" transition:fade={{ duration: 600 }}></div>
+    {/if}
+
+    {#if toast}
+      <div class="toast" role="status" transition:fly={{ y: 16, duration: 220 }}>{toast}</div>
+    {/if}
+
+    {#if $status !== 'open'}
+      <div class="offline">Reconnecting to the agent…</div>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .tv {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .stage {
+    position: absolute;
+    inset: 0;
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(5, 6, 8, 0.6);
+  }
+  .quick {
+    position: absolute;
+    top: 1.5rem;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    width: 38.75rem;
+    box-shadow: 0 2.5rem 7.5rem rgba(0, 0, 0, 0.6);
+  }
+  .idle {
+    position: absolute;
+    inset: 0;
+    background: #000;
+  }
+  .toast {
+    position: absolute;
+    left: 5rem;
+    bottom: 2.5rem;
+    max-width: 50rem;
+    padding: 0.875rem 1.25rem;
+    border-radius: var(--r-2);
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    font-size: 1.125rem;
+    color: var(--text);
+  }
+  .offline {
+    position: absolute;
+    right: 1.5rem;
+    bottom: 1.25rem;
+    font-size: 0.875rem;
+    color: var(--night-2);
+    letter-spacing: 0.02em;
+  }
+</style>

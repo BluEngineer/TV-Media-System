@@ -1,0 +1,13 @@
+{
+  "name": "@tvos/mdc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Samsung MDC (Multiple Display Control) client over TCP 1515, plus a mock panel server",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "mock": "tsx src/mock-cli.ts"
+  }
+}

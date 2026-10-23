@@ -1,0 +1,19 @@
+{
+  "name": "@tvos/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared design tokens, focus engine, agent client and components (Quick panel lives here)",
+  "svelte": "./src/index.ts",
+  "exports": {
+    ".": {
+      "svelte": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./tokens.css": "./src/tokens.css",
+    "./*": "./src/*"
+  },
+  "dependencies": {
+    "@fontsource/instrument-sans": "^5.3.0"
+  }
+}

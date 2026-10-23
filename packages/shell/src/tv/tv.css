@@ -1,0 +1,86 @@
+/* TV-only globals: no scrollbars, no text selection, no cursor clutter. */
+html,
+body {
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+body.hide-cursor,
+body.hide-cursor * {
+  cursor: none !important;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+.scroller {
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+/* Generic TV focus ring: accent outline with a soft lift. */
+.tvf {
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  transition:
+    outline-color var(--t-fast) var(--ease),
+    transform var(--t-med) var(--ease),
+    box-shadow var(--t-med) var(--ease);
+}
+
+.tvf.focused {
+  outline-color: var(--accent);
+}
+
+.eyebrow {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.section-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.tv-btn {
+  height: 3.625rem;
+  padding: 0 2.125rem;
+  border-radius: var(--r-2);
+  border: 1px solid rgba(236, 238, 242, 0.3);
+  background: rgba(8, 9, 11, 0.3);
+  color: var(--white);
+  font-size: 1.25rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tv-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+
+.tv-btn.focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.tv-btn.primary.focused {
+  outline-color: var(--white);
+  box-shadow: 0 0 2.5rem var(--accent-glow);
+}

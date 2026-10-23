@@ -1,0 +1,303 @@
+// Electron main process for the TV shell. One fullscreen launcher window (the
+// renderer is served by the agent at /tv/), plus child windows for YouTube TV,
+// the browser and web shortcuts, and the Advanced Settings window.
+
+import { app, BaseWindow, BrowserWindow, ipcMain, screen, WebContentsView, type Rectangle } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const DEV = process.env.TVOS_DEV === '1' || process.argv.includes('--dev');
+const FULLSCREEN = process.env.TVOS_FULLSCREEN === '1' || process.argv.includes('--fullscreen');
+const AGENT = (process.env.TVOS_AGENT_URL ?? 'http://localhost:8420').replace(/\/$/, '');
+const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
+const DATA_DIR = process.env.TVOS_DATA_DIR ?? (DEV ? path.join(REPO_ROOT, '.data') : path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'TVOS'));
+const TOKEN_FILE = path.join(DATA_DIR, 'shell.token');
+const VERSION = '0.1.0';
+
+let main: BrowserWindow | null = null;
+let admin: BrowserWindow | null = null;
+const children = new Map<string, BrowserWindow | BaseWindow>();
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => focusMain());
+
+// Video autoplay without a click (TV), no throttling when occluded by other apps.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+
+function readToken(): string {
+  try {
+    return fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+function hwndOf(win: BrowserWindow | BaseWindow): number {
+  const buf = win.getNativeWindowHandle();
+  return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0);
+}
+
+/** Windowed dev size: 1920×1080 scaled down to fit the work area, keeping 16:9. */
+function windowBounds(): Rectangle {
+  const d = screen.getPrimaryDisplay();
+  if (FULLSCREEN) return d.bounds;
+  const wa = d.workArea;
+  const scale = Math.min(1, (wa.width * 0.92) / 1920, (wa.height * 0.92) / 1080);
+  const width = Math.round(1920 * scale);
+  const height = Math.round(1080 * scale);
+  return { x: wa.x + Math.round((wa.width - width) / 2), y: wa.y + Math.round((wa.height - height) / 2), width, height };
+}
+
+async function agentUp(): Promise<boolean> {
+  try {
+    const res = await fetch(`${AGENT}/api/health`, { signal: AbortSignal.timeout(1500) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function loadLauncher(): Promise<void> {
+  if (!main) return;
+  await main.loadFile(path.join(__dirname, 'splash.html'));
+  for (;;) {
+    if (await agentUp()) break;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  await main.loadURL(`${AGENT}/tv/`);
+}
+
+function createMain(): void {
+  const b = windowBounds();
+  main = new BrowserWindow({
+    ...b,
+    useContentSize: true,
+    backgroundColor: '#08090b',
+    show: false,
+    frame: !FULLSCREEN,
+    fullscreen: FULLSCREEN,
+    kiosk: FULLSCREEN,
+    autoHideMenuBar: true,
+    title: 'TV',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  main.setMenuBarVisibility(false);
+  main.once('ready-to-show', () => main?.show());
+  main.webContents.setWindowOpenHandler(({ url }) => {
+    openChild({ kind: 'browser', url, appId: 'browser', toolbar: true });
+    return { action: 'deny' };
+  });
+  main.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith(AGENT) && !url.startsWith('file:')) e.preventDefault();
+  });
+  main.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[shell] renderer gone', details.reason);
+    setTimeout(() => void loadLauncher(), 1000);
+  });
+  main.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    if (url.startsWith(AGENT)) {
+      console.error('[shell] load failed', code, desc);
+      setTimeout(() => void loadLauncher(), 2000);
+    }
+  });
+  main.on('closed', () => {
+    main = null;
+    app.quit();
+  });
+  void loadLauncher();
+}
+
+function focusMain(): void {
+  if (!main) return;
+  if (main.isMinimized()) main.restore();
+  main.show();
+  main.focus();
+  main.moveTop();
+}
+
+function notifyChild(id: string | null): void {
+  main?.webContents.send('tvos:child', id);
+}
+
+interface WindowSpec {
+  kind: 'youtube' | 'browser' | 'web';
+  url: string;
+  appId?: string;
+  userAgent?: string;
+  toolbar?: boolean;
+}
+
+/** YouTube TV keeps running in the background (hidden on Home); browser windows close. */
+function openChild(spec: WindowSpec): void {
+  const id = spec.kind === 'youtube' ? 'youtube' : spec.appId ?? spec.kind;
+  const existing = children.get(id);
+  if (existing && !existing.isDestroyed()) {
+    if (spec.kind === 'youtube' && existing instanceof BrowserWindow) {
+      if (spec.url && existing.webContents.getURL() !== spec.url && spec.url.includes('#/watch')) void existing.webContents.loadURL(spec.url);
+    } else if (spec.kind !== 'youtube') {
+      const view = (existing as BaseWindow & { tvosContent?: WebContentsView }).tvosContent;
+      if (view && spec.url) void view.webContents.loadURL(spec.url);
+    }
+    existing.show();
+    existing.focus();
+    notifyChild(id);
+    return;
+  }
+  const b = main ? main.getContentBounds() : windowBounds();
+  if (spec.kind === 'youtube') {
+    const win = new BrowserWindow({
+      ...b,
+      frame: false,
+      fullscreen: FULLSCREEN,
+      backgroundColor: '#000000',
+      autoHideMenuBar: true,
+      title: 'YouTube',
+      webPreferences: { partition: 'persist:youtube', contextIsolation: true, sandbox: true, backgroundThrottling: false },
+    });
+    if (spec.userAgent) win.webContents.setUserAgent(spec.userAgent);
+    void win.loadURL(spec.url);
+    attachChild(id, win, win.webContents);
+    return;
+  }
+  // Browser / web shortcut: BaseWindow with an optional toolbar view above the page.
+  const win = new BaseWindow({ ...b, frame: false, fullscreen: FULLSCREEN, backgroundColor: '#08090b', title: 'Browser' });
+  const content = new WebContentsView({ webPreferences: { partition: 'persist:browser', contextIsolation: true, sandbox: true } });
+  const bar = spec.toolbar
+    ? new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'bar-preload.cjs'), contextIsolation: true, sandbox: true } })
+    : null;
+  const layout = () => {
+    const { width, height } = win.getContentBounds();
+    const barH = bar ? Math.round(56 * (height / 1080)) : 0;
+    bar?.setBounds({ x: 0, y: 0, width, height: barH });
+    content.setBounds({ x: 0, y: barH, width, height: height - barH });
+  };
+  if (bar) {
+    win.contentView.addChildView(bar);
+    void bar.webContents.loadFile(path.join(__dirname, 'browserbar.html'));
+    const sendUrl = () => bar.webContents.send('bar:url', content.webContents.getURL(), content.webContents.navigationHistory.canGoBack());
+    content.webContents.on('did-navigate', sendUrl);
+    content.webContents.on('did-navigate-in-page', sendUrl);
+    bar.webContents.on('did-finish-load', sendUrl);
+    (win as BaseWindow & { tvosBar?: WebContentsView }).tvosBar = bar;
+  }
+  win.contentView.addChildView(content);
+  (win as BaseWindow & { tvosContent?: WebContentsView }).tvosContent = content;
+  content.webContents.setWindowOpenHandler(({ url }) => {
+    void content.webContents.loadURL(url);
+    return { action: 'deny' };
+  });
+  win.on('resize', layout);
+  layout();
+  void content.webContents.loadURL(spec.url);
+  content.webContents.focus();
+  attachChild(id, win, content.webContents);
+}
+
+function attachChild(id: string, win: BrowserWindow | BaseWindow, wc: Electron.WebContents): void {
+  children.set(id, win);
+  // Back: browser history first, then close (YouTube handles Escape itself).
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const back = input.key === 'BrowserBack' || (input.alt && input.key === 'ArrowLeft');
+    if (back && id !== 'youtube') {
+      event.preventDefault();
+      if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      else closeChild(id);
+    }
+  });
+  if (win instanceof BrowserWindow) {
+    win.on('app-command', (_e, cmd) => {
+      if (cmd === 'browser-backward' && id !== 'youtube') {
+        if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+        else closeChild(id);
+      }
+    });
+  }
+  win.on('closed', () => {
+    children.delete(id);
+    notifyChild(null);
+    focusMain();
+  });
+  win.on('focus', () => notifyChild(id));
+  notifyChild(id);
+}
+
+function closeChild(id: string): void {
+  const w = children.get(id);
+  if (!w || w.isDestroyed()) return;
+  w.close();
+}
+
+/** Home: hide windows that keep running (YouTube), close the rest, front the launcher. */
+function closeChildren(keep: string[] = ['youtube']): void {
+  for (const [id, w] of children) {
+    if (w.isDestroyed()) continue;
+    if (keep.includes(id)) w.hide();
+    else w.close();
+  }
+  notifyChild(null);
+  focusMain();
+}
+
+function openAdmin(): void {
+  if (admin && !admin.isDestroyed()) {
+    admin.show();
+    admin.focus();
+    return;
+  }
+  const d = screen.getPrimaryDisplay().workArea;
+  admin = new BrowserWindow({
+    width: Math.min(1440, d.width - 80),
+    height: Math.min(920, d.height - 80),
+    backgroundColor: '#0d0e11',
+    title: 'TV OS · Advanced Settings',
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, sandbox: true },
+  });
+  admin.setAlwaysOnTop(FULLSCREEN, 'floating');
+  void admin.loadURL(`${AGENT}/admin/?token=${encodeURIComponent(readToken())}`);
+  admin.on('closed', () => {
+    admin = null;
+    focusMain();
+  });
+}
+
+ipcMain.handle('tvos:info', () => ({ token: readToken(), hwnd: main ? hwndOf(main) : null, pid: process.pid, version: VERSION, dev: DEV }));
+ipcMain.on('tvos:openWindow', (_e, spec: WindowSpec) => openChild(spec));
+ipcMain.on('tvos:closeWindows', (_e, keep?: string[]) => closeChildren(keep));
+ipcMain.on('tvos:openAdmin', () => openAdmin());
+ipcMain.on('tvos:focusSelf', () => focusMain());
+ipcMain.on('tvos:reload', () => main?.webContents.reload());
+
+// Browser toolbar
+function barTarget(e: Electron.IpcMainEvent): { win: BaseWindow; content: WebContentsView; id: string } | null {
+  for (const [id, w] of children) {
+    const ext = w as BaseWindow & { tvosBar?: WebContentsView; tvosContent?: WebContentsView };
+    if (ext.tvosBar?.webContents === e.sender && ext.tvosContent) return { win: w as BaseWindow, content: ext.tvosContent, id };
+  }
+  return null;
+}
+ipcMain.on('bar:go', (e, url: string) => {
+  const t = barTarget(e);
+  if (!t) return;
+  let u = url.trim();
+  if (!/^[a-z]+:\/\//i.test(u)) u = /\s/.test(u) || !u.includes('.') ? `https://www.google.com/search?q=${encodeURIComponent(u)}` : `https://${u}`;
+  void t.content.webContents.loadURL(u);
+  t.content.webContents.focus();
+});
+ipcMain.on('bar:back', (e) => barTarget(e)?.content.webContents.navigationHistory.goBack());
+ipcMain.on('bar:forward', (e) => barTarget(e)?.content.webContents.navigationHistory.goForward());
+ipcMain.on('bar:reload', (e) => barTarget(e)?.content.webContents.reload());
+ipcMain.on('bar:close', (e) => {
+  const t = barTarget(e);
+  if (t) closeChild(t.id);
+});
+
+app.whenReady().then(createMain);
+app.on('window-all-closed', () => app.quit());

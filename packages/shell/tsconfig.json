@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.svelte.json",
+  "include": ["src/tv/**/*.ts", "src/tv/**/*.svelte"]
+}

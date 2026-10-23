@@ -1,0 +1,10 @@
+{
+  "name": "@tvos/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared types, protocol, state patching and colour helpers for agent, TV and phone",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

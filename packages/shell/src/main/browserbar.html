@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #121317;
+        color: #eceef2;
+        font-family: 'Instrument Sans', 'Segoe UI', system-ui, sans-serif;
+        overflow: hidden;
+      }
+      form {
+        height: 100%;
+        display: flex;
+        align-items: center;
+        gap: 0.8vh;
+        padding: 0 2vh;
+        border-bottom: 1px solid rgba(236, 238, 242, 0.08);
+        box-sizing: border-box;
+      }
+      button {
+        height: 3.4vh;
+        min-width: 3.6vh;
+        padding: 0 1vh;
+        border: 1px solid rgba(236, 238, 242, 0.18);
+        border-radius: 3px;
+        background: transparent;
+        color: #eceef2;
+        font: inherit;
+        font-size: 1.5vh;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.35;
+      }
+      input {
+        flex: 1;
+        height: 3.4vh;
+        padding: 0 1.2vh;
+        border: 1px solid rgba(236, 238, 242, 0.18);
+        border-radius: 3px;
+        background: #08090b;
+        color: #eceef2;
+        font: inherit;
+        font-size: 1.6vh;
+        outline: none;
+      }
+      input:focus {
+        border-color: #c6f432;
+      }
+    </style>
+  </head>
+  <body>
+    <form id="f">
+      <button type="button" id="back" title="Back">&#8592;</button>
+      <button type="button" id="fwd" title="Forward">&#8594;</button>
+      <button type="button" id="reload" title="Reload">&#8635;</button>
+      <input id="url" spellcheck="false" autocomplete="off" placeholder="Search or type a web address" />
+      <button type="button" id="close" title="Close">Close</button>
+    </form>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      $('f').addEventListener('submit', (e) => {
+        e.preventDefault();
+        window.bar.go($('url').value);
+      });
+      $('back').onclick = () => window.bar.back();
+      $('fwd').onclick = () => window.bar.forward();
+      $('reload').onclick = () => window.bar.reload();
+      $('close').onclick = () => window.bar.close();
+      window.bar.onUrl((url, canGoBack) => {
+        if (document.activeElement !== $('url')) $('url').value = url;
+        $('back').disabled = !canGoBack;
+      });
+    </script>
+  </body>
+</html>
