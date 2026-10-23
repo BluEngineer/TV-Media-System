@@ -9,6 +9,8 @@ npm install
 npm run dev
 ```
 
+Or double-click `dev.cmd` (or run `.\dev.cmd`). It does the same, and it also works in a terminal opened before Node was installed and where PowerShell blocks `npm.ps1`.
+
 `npm run dev` builds and watches the web apps, then starts the agent with a built-in **mock panel** and sample data (Spotify, Stremio, Twitch, NAS photos). It then opens the Electron shell in a window. `npm run dev:web` skips Electron.
 
 - TV: the Electron window, or http://localhost:8420/tv/?as=shell in a browser (dev only)
