@@ -23,6 +23,8 @@ export interface Bridge {
   youtube(action: string, value?: number): void;
   /** What's playing in the YouTube TV window (null when nothing). */
   onMedia(cb: (media: { title: string; artist: string; artUrl: string | null; positionSec: number; durationSec: number; paused: boolean } | null) => void): void;
+  /** Keys pressed in another TV window that the launcher handles (F1 = Home). */
+  onNav(cb: (action: 'home') => void): void;
 }
 
 export const bridge: Bridge | null = (window as unknown as { tvos?: Bridge }).tvos ?? null;

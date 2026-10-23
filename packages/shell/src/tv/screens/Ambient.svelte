@@ -113,7 +113,9 @@
   const date = $derived(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }));
 </script>
 
-<div class="ambient" transition:fade={{ duration: 900 }}>
+<!-- A click ends ambient mode, like any button (pointer movement doesn't: remote sessions jitter). -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="ambient" transition:fade={{ duration: 900 }} onclick={() => client.send({ t: 'decor.stop' })}>
   {#if current}
     {#key `${cycle}:${current.wallpaper.id}`}
       <div class="layer" transition:fade={{ duration: 1600 }}>

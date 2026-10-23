@@ -1,8 +1,9 @@
-// Navigation input for the TV: keyboard / air-mouse keys, the Gamepad API while
-// the launcher has focus, and nav commands relayed by the agent (phone remote).
+// Navigation input for the TV: keyboard / air-mouse keys, mouse, the Gamepad API
+// while the launcher has focus, and nav commands relayed by the agent (phone remote).
 // Screens can push a handler that sees actions before the focus engine.
 
 import type { NavAction } from '@tvos/shared';
+import { focus } from '@tvos/ui';
 
 export type Action = NavAction | 'playpause';
 type Handler = (a: Action) => boolean;
@@ -72,6 +73,9 @@ export function installInput(opts: InputOptions): () => void {
       case 'F10':
         a = 'menu';
         break;
+      case 'F1':
+        a = 'home';
+        break;
       case 'F2':
         a = 'quick';
         break;
@@ -90,6 +94,26 @@ export function installInput(opts: InputOptions): () => void {
     dispatch(a);
   };
   window.addEventListener('keydown', keydown, true);
+
+  // ── Mouse (testing, TeamViewer): right-click is Back, or the menu on an app tile;
+  //    the mouse's own back button is Back. Clicks and hover go through the focus engine.
+  const contextmenu = (e: MouseEvent) => {
+    e.preventDefault();
+    opts.onActivity();
+    const tile = (e.target as Element | null)?.closest<HTMLElement>('[data-menu]');
+    if (tile) {
+      focus.hover(tile);
+      dispatch('menu');
+    } else dispatch('back');
+  };
+  const mouseup = (e: MouseEvent) => {
+    if (e.button !== 3) return;
+    e.preventDefault();
+    opts.onActivity();
+    dispatch('back');
+  };
+  window.addEventListener('contextmenu', contextmenu);
+  window.addEventListener('mouseup', mouseup);
 
   // ── Gamepad API (standard mapping): 0 A/cross, 1 B/circle, 2 X/square, 3 Y/triangle,
   //    9 start/options, 12-15 d-pad, 16 home/PS; left stick axes 0/1.
@@ -139,6 +163,8 @@ export function installInput(opts: InputOptions): () => void {
 
   return () => {
     window.removeEventListener('keydown', keydown, true);
+    window.removeEventListener('contextmenu', contextmenu);
+    window.removeEventListener('mouseup', mouseup);
     cancelAnimationFrame(raf);
   };
 }

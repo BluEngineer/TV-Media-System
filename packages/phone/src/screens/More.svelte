@@ -5,6 +5,7 @@
   import { AccentPicker, Icon, type AgentClient } from '@tvos/ui';
   import { buzz } from '../lib/press';
   import DecorSettings from '../components/DecorSettings.svelte';
+  import { canInstall, fullscreenInBrowser, install, installed, setFullscreenInBrowser } from '../lib/appmode';
 
   interface Props {
     s: TvState;
@@ -70,11 +71,36 @@
     }
   }
 
-  function unpair(): void {
+  async function unpair(): Promise<void> {
+    // Forget this phone on the TV too; otherwise its pairing cookie would sign it straight back in.
+    await client.api('/api/session', { method: 'DELETE' }).catch(() => undefined);
     localStorage.removeItem('tvos.token');
     location.replace('/');
   }
 </script>
+
+{#snippet appCard()}
+  <section class="card">
+    <div class="h-label">App</div>
+    {#if installed}
+      <p class="line muted small">Installed: it opens without browser bars.</p>
+    {:else}
+      {#if $canInstall}
+        <button class="pbtn primary" onclick={install}><Icon name="app" size="1.125rem" />Install as app</button>
+      {:else}
+        <p class="line muted small">
+          {isSecureContext
+            ? 'To install: Chrome menu ⋮ → Add to Home screen → Install.'
+            : 'Chrome only installs apps from an https address. Open the remote through the TV’s Tailscale address to install it; until then it goes full screen on the first tap.'}
+        </p>
+      {/if}
+      <label class="check">
+        <input type="checkbox" checked={$fullscreenInBrowser} onchange={(e) => setFullscreenInBrowser(e.currentTarget.checked)} />
+        <span>Full screen in the browser</span>
+      </label>
+    {/if}
+  </section>
+{/snippet}
 
 <div class="screen">
   {#if s.player.active}
@@ -242,11 +268,15 @@
       </section>
     {/if}
 
+    {@render appCard()}
+
     <section class="links">
       <a class="pbtn" href="/admin/" target="_blank" rel="noopener">Advanced settings</a>
       <button class="pbtn" onclick={unpair}>Unpair this phone</button>
     </section>
   {:else}
+    {@render appCard()}
+
     <section class="links">
       <button class="pbtn" onclick={unpair}>Leave guest mode</button>
     </section>
@@ -372,6 +402,18 @@
   }
   .alert.error {
     color: var(--danger);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    font-size: 0.875rem;
+  }
+  .check input {
+    width: 1.125rem;
+    height: 1.125rem;
+    accent-color: var(--accent);
   }
   .links {
     display: grid;

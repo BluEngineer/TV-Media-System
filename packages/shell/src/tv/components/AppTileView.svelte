@@ -20,6 +20,7 @@
     style:background={bg}
     style:--glow={app.tint[0] + '70'}
     aria-label={app.name}
+    data-menu={app.id === 'add' ? undefined : ''}
     use:focusable={{ group: 'apps', id: 'app:' + app.id, autofocus, onFocus: () => onfocus(app), onSelect: () => onselect(app) }}
     onclick={() => onselect(app)}
   >

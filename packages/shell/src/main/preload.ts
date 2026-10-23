@@ -16,4 +16,7 @@ contextBridge.exposeInMainWorld('tvos', {
   onMedia: (cb: (media: unknown) => void) => {
     ipcRenderer.on('tvos:media', (_e, media: unknown) => cb(media));
   },
+  onNav: (cb: (action: string) => void) => {
+    ipcRenderer.on('tvos:nav', (_e, action: string) => cb(action));
+  },
 });

@@ -3,10 +3,15 @@
 // windowed at 1920×1080 (scaled to fit). `npm run dev:web` skips Electron.
 
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// "Stop TV" (scripts/tv.mjs) stops this process tree by the PID in here.
+const pidFile = path.join(root, '.data', 'dev.pid');
+fs.mkdirSync(path.dirname(pidFile), { recursive: true });
+fs.writeFileSync(pidFile, String(process.pid));
 const noElectron = process.argv.includes('--no-electron');
 const env = { ...process.env, TVOS_DEV: '1', FORCE_COLOR: '1' };
 const children = [];
@@ -48,10 +53,13 @@ function stopAll() {
   for (const c of children) {
     if (c.pid) spawnSync('taskkill', ['/PID', String(c.pid), '/T', '/F'], { stdio: 'ignore' });
   }
+  fs.rmSync(pidFile, { force: true });
   process.exit(0);
 }
 process.on('SIGINT', stopAll);
 process.on('SIGTERM', stopAll);
+// Closing the console window: take the agent and the TV window down with it.
+process.on('SIGHUP', stopAll);
 
 // One initial build so the agent has something to serve, then watch.
 console.log('building web apps…');

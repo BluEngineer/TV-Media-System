@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import type { ShellCommand } from '@tvos/shared';
-  import { applyAccent, createClient, focus, focusLayer, QuickPanel, releaseLayer } from '@tvos/ui';
+  import { applyAccent, createClient, focus, focusLayer, Icon, QuickPanel, releaseLayer } from '@tvos/ui';
   import { bridge, openAdmin, openWindow } from './lib/bridge';
   import { installInput, screenHandlers, type Action } from './lib/nav';
   import Home from './screens/Home.svelte';
@@ -44,6 +44,8 @@
   let toast = $state<string | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let lastActivity = $state(Date.now());
+  // The mouse moved recently: show the on-screen Back button (hidden with the cursor).
+  let pointerActive = $state(false);
   let shellInfo: { hwnd: number | null; pid: number | null; version: string } = { hwnd: null, pid: null, version: '0.1.0' };
 
   const current = $derived(stack[stack.length - 1]);
@@ -247,10 +249,14 @@
       onActivity: reportActivity,
     });
     const offShell = client.onShell(onShell);
-    const onMouse = () => {
+    const onMouse = (e?: MouseEvent) => {
       document.body.classList.remove('hide-cursor');
+      if (e && (e.movementX || e.movementY)) pointerActive = true;
       clearTimeout(cursorTimer);
-      cursorTimer = setTimeout(() => document.body.classList.add('hide-cursor'), 2500);
+      cursorTimer = setTimeout(() => {
+        document.body.classList.add('hide-cursor');
+        pointerActive = false;
+      }, 4000);
     };
     window.addEventListener('mousemove', onMouse);
     onMouse();
@@ -262,6 +268,7 @@
         if (info.token) client.setToken(info.token);
         bridge.onChild((id) => client.send({ t: 'shell.screen', screen: current.name, childWindow: id }));
         bridge.onMedia((m) => client.send({ t: 'shell.media', media: m ? { source: 'youtube', ...m } : null }));
+        bridge.onNav((a) => dispatch(a));
       }
       if (alive) await client.start();
     })();
@@ -307,8 +314,13 @@
       {/if}
     </div>
 
+    {#if pointerActive && stack.length > 1 && !quickOpen && !pair && !s.decor.active}
+      <button class="backbtn" aria-label="Back" transition:fade={{ duration: 160 }} onclick={back}><Icon name="left" size="1.5rem" stroke={2} />Back</button>
+    {/if}
+
     {#if quickOpen}
-      <div class="scrim" transition:fade={{ duration: 200 }}></div>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="scrim" transition:fade={{ duration: 200 }} onclick={closeQuick}></div>
       <aside class="quick" bind:this={quickEl} use:focusLayer transition:fly={{ x: 40, duration: 260 }}>
         <QuickPanel
           {s}
@@ -341,7 +353,8 @@
     {/if}
 
     {#if idle && !s.panel.mock}
-      <div class="idle" transition:fade={{ duration: 600 }}></div>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="idle" transition:fade={{ duration: 600 }} onclick={() => dispatch('ok')}></div>
     {/if}
 
     {#if toast}
@@ -369,6 +382,28 @@
     position: absolute;
     inset: 0;
     background: rgba(5, 6, 8, 0.6);
+  }
+  .backbtn {
+    position: absolute;
+    top: 1.25rem;
+    left: 1.25rem;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 3rem;
+    padding: 0 1.25rem 0 0.875rem;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: rgba(8, 9, 11, 0.72);
+    color: var(--text);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .backbtn:hover {
+    background: var(--surface);
+    border-color: var(--accent);
   }
   .quick {
     position: absolute;

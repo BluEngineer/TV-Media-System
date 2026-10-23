@@ -46,3 +46,7 @@ export function principalFromRequest(ctx: Ctx, req: IncomingMessage): Principal 
 export function cookieHeader(token: string, secure: boolean): string {
   return `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${400 * 86400}${secure ? '; Secure' : ''}`;
 }
+
+export function clearCookieHeader(): string {
+  return `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+}

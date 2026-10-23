@@ -209,6 +209,13 @@ function attachChild(id: string, win: BrowserWindow | BaseWindow, wc: Electron.W
   // Back: browser history first, then close (YouTube handles Escape itself).
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
+    if (input.key === 'F1') {
+      // Home from any TV window (keyboard / TeamViewer), same as the controller's Home button.
+      event.preventDefault();
+      focusMain();
+      main?.webContents.send('tvos:nav', 'home');
+      return;
+    }
     const back = input.key === 'BrowserBack' || (input.alt && input.key === 'ArrowLeft');
     if (back && id !== 'youtube') {
       event.preventDefault();
@@ -218,10 +225,13 @@ function attachChild(id: string, win: BrowserWindow | BaseWindow, wc: Electron.W
   });
   if (win instanceof BrowserWindow) {
     win.on('app-command', (_e, cmd) => {
-      if (cmd === 'browser-backward' && id !== 'youtube') {
-        if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-        else closeChild(id);
-      }
+      if (cmd !== 'browser-backward') return;
+      if (id === 'youtube') {
+        // The mouse's back button: YouTube TV goes back on Escape.
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+      } else if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+      else closeChild(id);
     });
   }
   win.on('closed', () => {

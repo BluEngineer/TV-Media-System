@@ -6,6 +6,7 @@
   import Touch from './screens/Touch.svelte';
   import Apps from './screens/Apps.svelte';
   import More from './screens/More.svelte';
+  import { initAppMode } from './lib/appmode';
 
   type Route = 'remote' | 'touch' | 'quick' | 'apps' | 'more';
 
@@ -115,6 +116,7 @@
   });
 
   onMount(() => {
+    initAppMode();
     if (pairCode && !stored) {
       needsPair = true;
       return;

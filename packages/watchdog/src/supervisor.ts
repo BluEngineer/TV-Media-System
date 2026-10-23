@@ -13,6 +13,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const DATA_DIR = process.env.TVOS_DATA_DIR ?? path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'TVOS');
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const HEARTBEAT = path.join(DATA_DIR, 'supervisor.heartbeat');
+/** Written by "Stop TV" (scripts/tv.mjs): stop now, and the watchdog service leaves us alone. */
+const STOP_FLAG = path.join(DATA_DIR, 'stopped');
 const PORT = Number(process.env.TVOS_PORT ?? 8420);
 const WINDOWED = process.argv.includes('--windowed');
 const NO_SHELL = process.argv.includes('--no-shell');
@@ -138,6 +140,11 @@ function stopAll(): void {
 }
 
 log('supervisor starting', { root: ROOT, data: DATA_DIR, windowed: WINDOWED });
+// Started again (sign-in or "Start TV"): an earlier stop no longer applies.
+fs.rmSync(STOP_FLAG, { force: true });
+setInterval(() => {
+  if (!stopping && fs.existsSync(STOP_FLAG)) stopAll();
+}, 2000);
 if (!fs.existsSync(agent.args[0])) {
   log('agent build missing; run "npm run build" first', { expected: agent.args[0] });
   process.exit(1);

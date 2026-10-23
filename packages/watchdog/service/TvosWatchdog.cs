@@ -61,6 +61,8 @@ namespace Tvos
             try
             {
                 if (!UserLoggedOn()) return;
+                // Stopped on purpose with "Stop TV": stay out until "Start TV" or the next sign-in.
+                if (File.Exists(Path.Combine(dataDir, "stopped"))) return;
                 DateTime last = File.Exists(heartbeatFile) ? File.GetLastWriteTimeUtc(heartbeatFile) : DateTime.MinValue;
                 double age = (DateTime.UtcNow - last).TotalSeconds;
                 if (age < 90) return;

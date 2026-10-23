@@ -15,7 +15,7 @@ import type { Config, NightConfig, Secrets } from '../config/schema';
 import type { ExportBundle } from '../config/backups';
 import { DEV, dirs } from '../paths';
 import { createLog, errMsg, logSink, type Level } from '../log';
-import { cookieHeader, principalFromRequest } from './http-auth';
+import { clearCookieHeader, cookieHeader, principalFromRequest, tokenFromRequest } from './http-auth';
 import type { WsHub } from './ws';
 import type { MediaKind } from '../services/media';
 import type { ArtKind } from '../services/art';
@@ -70,9 +70,22 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
   app.post('/api/session', async (req, reply) => {
     const p = who(req);
     if (!p) return reply.code(401).send({ error: 'Not paired' });
-    const auth = req.headers.authorization;
-    if (auth?.startsWith('Bearer ')) reply.header('Set-Cookie', cookieHeader(auth.slice(7), req.protocol === 'https'));
+    // Renew the 400-day cookie on every visit, so a phone stays paired even if the
+    // browser clears the token it keeps in local storage.
+    const t = tokenFromRequest(req.raw);
+    if (t && ctx.auth.verify(t)) reply.header('Set-Cookie', cookieHeader(t, req.protocol === 'https'));
     return { role: p.role, deviceId: p.deviceId, name: p.name };
+  });
+
+  /** "Unpair this phone": forgets the device here, not just in the phone's storage. */
+  app.delete('/api/session', async (req, reply) => {
+    const p = who(req);
+    if (p && (p.role === 'owner' || p.role === 'guest') && ctx.auth.revoke(p.deviceId)) {
+      log.info('Device unpaired itself', { id: p.deviceId, name: p.name });
+      ws.disconnectDevice(p.deviceId);
+    }
+    reply.header('Set-Cookie', clearCookieHeader());
+    return { ok: true };
   });
 
   app.get<{ Querystring: { kind?: 'owner' | 'guest' } }>('/api/pair/code', async (req, reply) => {

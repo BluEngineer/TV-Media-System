@@ -2,6 +2,13 @@
 
 A TV front end for the OptiPlex + Samsung PH55. It has an Electron launcher, a phone remote (PWA), a Quick panel shared by the TV and the phone, and Samsung MDC panel control. It also covers Spotify Now Playing with a music-video background, Decor (ambient) mode with Wallpaper Engine import, and Advanced Settings. The brief is `HANDOFF.md` (owner's copy).
 
+## Start and stop
+
+Double-click **Start TV** or **Stop TV**: the shortcuts on the desktop, or `Start TV.cmd` / `Stop TV.cmd` in this folder. `scripts\make-shortcuts.ps1` (re)creates the shortcuts; the media-PC setup script runs it too.
+
+- **On the media PC** (autostart installed), Start runs the autostart task. Stop shuts everything down, and the watchdog leaves it off until the next Start or sign-in.
+- **On a development PC** they run the dev setup below hidden in the background (log: `.data\logs\dev-console.log`), with the same data, so paired phones keep working.
+
 ## Run (development, no panel needed)
 
 ```bash
@@ -9,13 +16,31 @@ npm install
 npm run dev
 ```
 
-Or double-click `dev.cmd` (or run `.\dev.cmd`). It does the same, and it also works in a terminal opened before Node was installed and where PowerShell blocks `npm.ps1`.
+Or double-click `dev.cmd` (or run `.\dev.cmd`). It does the same in a visible window. It also works in a terminal opened before Node was installed and where PowerShell blocks `npm.ps1`. Closing that window stops everything.
 
 `npm run dev` builds and watches the web apps, then starts the agent with a built-in **mock panel** and sample data (Spotify, Stremio, Twitch, NAS photos). It then opens the Electron shell in a window. `npm run dev:web` skips Electron.
 
 - TV: the Electron window, or http://localhost:8420/tv/?as=shell in a browser (dev only)
 - Phone: http://<PC-IP>:8420/ (pair with the code from TV → Settings → Pair a phone)
 - Advanced Settings: http://localhost:8420/admin/, or on the TV under Quick panel → "Advanced" (small link at the bottom) and Settings
+
+### Controls on the TV
+
+| | Keyboard (also over TeamViewer) | Mouse | DualSense / DualShock 4 |
+|---|---|---|---|
+| Move | Arrow keys | Rest the pointer on an item | D-pad / left stick |
+| Select | Enter / Space | Click | ✕ |
+| Back | Esc / Backspace | Right-click, the mouse's back button, or the Back button top-left | ○ |
+| Home | F1 (also in YouTube and browser windows) | — | PS button |
+| Quick panel | F2 | The sliders button top-right; click outside to close | △ |
+| Tile menu | F10 | Right-click a tile | Options |
+| Play/pause | Media key | — | □ |
+
+### Phone
+
+- **Pairing:** each phone pairs once (TV → Settings → Pair a phone) and stays paired. Pair as many phones as you like. The TV forgets a phone only through "Unpair this phone" on it, or Advanced Settings → Remote & guests. A phone is tied to the address it was paired on, so keep that address fixed (see below).
+- **Full screen:** Chrome only installs web apps from an https address. Over the Tailscale address (`tailscale serve --bg 8420` on the media PC, Tailscale app on the phone) More → App → **Install as app** gives a home-screen app without browser bars. Over plain http on the Wi-Fi it can't be installed, so it goes full screen on the first tap instead (switch that off under More → App).
+- **Fixed address:** give the media PC a DHCP reservation in the router (by its Wi-Fi MAC), so `http://<PC-IP>:8420` never changes. The Tailscale `https://<pc>.<tailnet>.ts.net` address never changes anyway, and the pairing QR uses it once Tailscale serves the app.
 
 Checks: `npm run check` runs the TypeScript typecheck, svelte-check for all four web packages, and the unit tests. Each part also runs on its own: `npm run typecheck`, `npm run svelte-check`, `npm test`.
 

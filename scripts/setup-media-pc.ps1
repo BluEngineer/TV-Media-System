@@ -119,6 +119,8 @@ $autostartArgs = @{}
 if ($Windowed) { $autostartArgs['Windowed'] = $true }
 & (Join-Path $PSScriptRoot 'install-autostart.ps1') @autostartArgs
 & (Join-Path $PSScriptRoot 'install-service.ps1')
+& (Join-Path $PSScriptRoot 'make-shortcuts.ps1')
+Ok 'Start TV / Stop TV shortcuts on the desktop'
 
 if ($ShellReplacement) {
   Step 'Replacing Explorer with the TV launcher for this user (phase 2)'
@@ -147,5 +149,6 @@ Step 'By hand (once)'
 Note 'Auto sign-in: run "netplwiz" (or Sysinternals Autologon) for this user, so the TV starts without a password prompt.'
 Note 'BIOS: Fast Boot = Minimal, AC Recovery = Power On.'
 Note 'Panel: MDC over TCP on, IP 10.0.0.2/24, Network Standby on, auto source switching off.'
-Note 'Start now:  schtasks /Run /TN "\TVOS\Supervisor"   (or sign out and back in)'
+Note 'Router: give this PC a fixed address (DHCP reservation for its Wi-Fi MAC), so the LAN link never changes.'
+Note 'Start now: double-click "Start TV" on the desktop (or sign out and back in). "Stop TV" stops it for maintenance.'
 Ok 'Setup finished.'

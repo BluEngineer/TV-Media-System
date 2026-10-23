@@ -73,16 +73,25 @@ export class SystemService {
       try {
         const st = JSON.parse(stdout);
         const dns = String(st?.Self?.DNSName ?? '').replace(/\.$/, '');
-        if (dns) {
-          log.info('Tailscale detected', { dns });
-          this.ctx.hub.update((s) => {
-            s.system.urls.tailscale = `https://${dns}`;
-          });
-        }
+        if (dns) void this.useTailscaleIfServed(`https://${dns}`);
       } catch {
         /* not running */
       }
     });
+  }
+
+  /** Phones are only sent to the Tailscale address once `tailscale serve` actually answers there. */
+  private async useTailscaleIfServed(url: string): Promise<void> {
+    try {
+      const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(5000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      log.info('Tailscale detected', { url });
+      this.ctx.hub.update((s) => {
+        s.system.urls.tailscale = url;
+      });
+    } catch (e) {
+      log.info('Tailscale is installed but not serving TV OS yet (run: tailscale serve --bg 8420)', { url, error: errMsg(e) });
+    }
   }
 
   suspend(): void {

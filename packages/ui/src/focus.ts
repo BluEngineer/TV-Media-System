@@ -126,6 +126,13 @@ class FocusManager {
     o?.onFocus?.();
   }
 
+  /** Mouse: focuses an element under the pointer, if it can take focus right now. */
+  hover(el: HTMLElement): void {
+    const o = this.items.get(el);
+    if (!o || o.disabled || !this.inScope(el) || this.inClosing(el)) return;
+    this.focus(el);
+  }
+
   focusById(id: string): boolean {
     for (const [el, o] of this.items) {
       if (o.id === id && !o.disabled && this.inScope(el)) {
@@ -236,23 +243,71 @@ class FocusManager {
 
 export const focus = new FocusManager();
 
+// Mouse: the pointer has to rest briefly on an element before it takes focus,
+// so sweeping across a row (whose tiles grow when focused) doesn't make it jump.
+const HOVER_DWELL_MS = 120;
+let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+let hoverTarget: HTMLElement | null = null;
+
 /**
  * Svelte action: `<button use:focusable={{ onSelect }}>`. Pass `enabled: false`
  * to opt out (shared components that also render on the phone).
+ * With a mouse, resting on an element focuses it and a click selects it.
  */
 export function focusable(node: HTMLElement, opts: FocusOptions & { enabled?: boolean } = {}) {
-  let registered = opts.enabled !== false;
-  if (registered) focus.register(node, opts);
+  let current = opts;
+  let registered = false;
+
+  const onClick = (e: MouseEvent) => {
+    focus.hover(node);
+    if (!current.onSelect || current.disabled) return;
+    // onSelect is the action; keep a duplicate onclick on the same element from running too.
+    e.stopPropagation();
+    current.onSelect();
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    // Chromium sends zero-movement moves when layout shifts under a still pointer; ignore those.
+    if (e.pointerType !== 'mouse' || (!e.movementX && !e.movementY)) return;
+    if (hoverTarget === node || focus.current === node) return;
+    hoverTarget = node;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      if (hoverTarget === node) focus.hover(node);
+    }, HOVER_DWELL_MS);
+  };
+  const onPointerLeave = () => {
+    if (hoverTarget !== node) return;
+    hoverTarget = null;
+    clearTimeout(hoverTimer);
+  };
+
+  const attach = (o: FocusOptions) => {
+    focus.register(node, o);
+    node.addEventListener('click', onClick);
+    node.addEventListener('pointermove', onPointerMove);
+    node.addEventListener('pointerleave', onPointerLeave);
+    registered = true;
+  };
+  const detach = () => {
+    focus.unregister(node);
+    node.removeEventListener('click', onClick);
+    node.removeEventListener('pointermove', onPointerMove);
+    node.removeEventListener('pointerleave', onPointerLeave);
+    onPointerLeave();
+    registered = false;
+  };
+
+  if (opts.enabled !== false) attach(opts);
   return {
     update(next: FocusOptions & { enabled?: boolean }) {
+      current = next;
       const want = next.enabled !== false;
-      if (want && !registered) focus.register(node, next);
-      else if (!want && registered) focus.unregister(node);
+      if (want && !registered) attach(next);
+      else if (!want && registered) detach();
       else if (want) focus.update(node, next);
-      registered = want;
     },
     destroy() {
-      if (registered) focus.unregister(node);
+      if (registered) detach();
     },
   };
 }
