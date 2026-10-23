@@ -21,6 +21,8 @@ export interface Config {
     inputs: { media: number; game: number };
     /** Set HDMI 2's device name to "Game" (some Samsung firmwares enable game mode for that). Verify on the PH55. */
     gameEditName: boolean;
+    /** The app controls the input; keep the panel's auto source switching off. */
+    forceAutoSourceOff: boolean;
     pollSec: number;
   };
   audio: {
@@ -40,7 +42,12 @@ export interface Config {
     weeklyRestart: { enabled: boolean; day: number; time: string };
     /** Panel power before a scheduled restart, restored after boot. */
     restoreAfterRestart: { panelPower: 'on' | 'off'; at: number } | null;
+    /** Wake relay for Sleep mode (e.g. an HTTP endpoint on the NAS that sends the magic packet). */
+    wakeUrl: string;
   };
+  watchdog: { restartHungApps: boolean; hungSeconds: number };
+  /** Default app ids already offered once (so new defaults appear, removed ones stay removed). */
+  seenDefaultApps: string[];
   schedules: { id: string; enabled: boolean; days: number[]; on: string | null; off: string | null }[];
   ui: {
     nowPlayingAutoOpen: boolean;
@@ -62,7 +69,8 @@ export interface Config {
   guests: { hours: number };
   sleepTimer: { defaultMinutes: number; options: number[] };
   integrations: {
-    spotify: { clientId: string; redirectUri: string; deviceName: string; mock: boolean };
+    spotify: { clientId: string; redirectUri: string; deviceName: string; mock: boolean; keepDesktopRunning: boolean };
+    moonlight: { host: string; path: string };
     stremio: { mock: boolean; email: string };
     twitch: { clientId: string; mock: boolean };
     youtube: { url: string; userAgent: string };
@@ -80,6 +88,12 @@ export interface Config {
 export const TV_USER_AGENT =
   'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36';
 
+/** Music video stream: never AV1 (no hardware decode on UHD 630) and a direct HTTPS file, because the
+ *  shell's <video> can't play YouTube's HLS playlists. Falls back to any non-AV1 stream. */
+export const YTDLP_FORMAT = 'bestvideo[vcodec!^=av01][height<=2160][protocol=https]/bestvideo[vcodec!^=av01][height<=2160]';
+/** Earlier default, upgraded in place when found in a saved config. */
+export const YTDLP_FORMAT_V1 = 'bestvideo[vcodec!^=av01][height<=2160]';
+
 export function defaultConfig(): Config {
   return {
     name: 'Living room',
@@ -95,6 +109,7 @@ export function defaultConfig(): Config {
       pin: '',
       inputs: { media: 0x21, game: 0x23 },
       gameEditName: false,
+      forceAutoSourceOff: true,
       pollSec: 10,
     },
     audio: {
@@ -113,7 +128,10 @@ export function defaultConfig(): Config {
       pauseOnTvOff: true,
       weeklyRestart: { enabled: true, day: 1, time: '04:00' },
       restoreAfterRestart: null,
+      wakeUrl: '',
     },
+    watchdog: { restartHungApps: false, hungSeconds: 45 },
+    seenDefaultApps: [],
     schedules: [],
     ui: { nowPlayingAutoOpen: true, musicVideoDefault: false, controllerHints: false, pip: { corner: 'br', size: 'small' } },
     controller: { globalHome: true, xinput: true, hid: true, agentNav: false, repeatDelayMs: 380, repeatRateMs: 110 },
@@ -122,11 +140,12 @@ export function defaultConfig(): Config {
     guests: { hours: 6 },
     sleepTimer: { defaultMinutes: 30, options: [15, 30, 45, 60, 90] },
     integrations: {
-      spotify: { clientId: '', redirectUri: 'http://127.0.0.1:8420/api/spotify/callback', deviceName: '', mock: DEV },
+      spotify: { clientId: '', redirectUri: 'http://127.0.0.1:8420/api/spotify/callback', deviceName: '', mock: DEV, keepDesktopRunning: !DEV },
+      moonlight: { host: '', path: '' },
       stremio: { mock: DEV, email: '' },
       twitch: { clientId: '', mock: DEV },
       youtube: { url: 'https://www.youtube.com/tv', userAgent: TV_USER_AGENT },
-      ytdlp: { path: '', autoUpdate: true, format: 'bestvideo[vcodec!^=av01][height<=2160]', lastUpdate: null },
+      ytdlp: { path: '', autoUpdate: true, format: YTDLP_FORMAT, lastUpdate: null },
       mpv: { path: '', args: [] },
       ffmpeg: { path: '' },
     },

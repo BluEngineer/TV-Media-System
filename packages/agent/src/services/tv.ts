@@ -23,6 +23,7 @@ export class TvService {
   /** Guide/PS/Home: back to the launcher's Home from anywhere. */
   home(): void {
     this.returnTo = null;
+    void this.ctx.decor.stopDecor();
     this.ctx.apps.closeForegroundIfNotKeepAlive();
     this.ctx.shell.send({ cmd: 'home' });
     this.focusLauncher();
@@ -72,6 +73,7 @@ export class TvService {
 
   async off(): Promise<void> {
     log.info('TV off');
+    await this.ctx.decor.stopDecor();
     const cfg = this.ctx.config.get();
     if (cfg.power.pauseOnTvOff) {
       await this.ctx.mpv.command('pause').catch(() => undefined);

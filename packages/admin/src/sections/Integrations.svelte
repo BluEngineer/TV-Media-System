@@ -78,6 +78,10 @@
       <p class="hint">Add exactly this URI to the Spotify app. Spotify only allows http for 127.0.0.1, so log in from the TV's own Advanced Settings window, or use your https://…ts.net Tailscale URL.</p>
       <label for="sp-dev">Connect device name</label>
       <input id="sp-dev" class="w-m" bind:value={config.integrations.spotify.deviceName} placeholder="defaults to this PC's name" />
+      <span class="k">Connect target</span>
+      <label class="row"><input type="checkbox" bind:checked={config.integrations.spotify.keepDesktopRunning} /> Keep the Spotify desktop app running (minimised) so the TV is always in Spotify's device list</label>
+      <span class="k">On this TV</span>
+      <span>{s.integrations.spotifyDeviceHere ? 'Visible as a Connect device' : 'Not seen in your Spotify devices yet'}</span>
       <span class="k">Account</span>
       <div class="row">
         {#if secrets?.spotify}
@@ -174,6 +178,17 @@
       <p class="hint">Default: highest quality up to 2160p, never AV1 (no hardware decode on UHD 630). Video only; it plays muted.</p>
       <span class="k">Updates</span>
       <label class="row"><input type="checkbox" bind:checked={config.integrations.ytdlp.autoUpdate} /> Keep yt-dlp updated (winget copies update with <span class="mono">winget upgrade yt-dlp.yt-dlp</span>)</label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>Moonlight games</h2><span class="pill {pill(s.integrations.moonlight)}">{s.integrations.moonlight}{s.games.length ? ` · ${s.games.length} games` : ''}</span></div>
+    <div class="form">
+      <label for="ml-host">Gaming PC</label>
+      <input id="ml-host" class="w-m mono" bind:value={config.integrations.moonlight.host} placeholder="host name or IP (as paired in Moonlight)" />
+      <label for="ml-path">Moonlight.exe</label>
+      <input id="ml-path" class="w-l mono" bind:value={config.integrations.moonlight.path} placeholder="auto-detected" />
+      <p class="hint">Pair this PC with the gaming PC once in Moonlight. The Media tab then lists its games (art from SteamGridDB) and starts streams straight into a game.</p>
     </div>
   </div>
 

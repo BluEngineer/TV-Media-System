@@ -13,6 +13,12 @@
   import DecorTab from './DecorTab.svelte';
   import { ADD_TILE, heroForApp, heroForCw, type HeroAction } from '../lib/hero';
   import { openAdmin } from '../lib/bridge';
+  import { onMount } from 'svelte';
+  import { get } from 'svelte/store';
+  import { focus } from '@tvos/ui';
+  import { pushHandler } from '../lib/nav';
+  import TileOptions from '../components/TileOptions.svelte';
+  import Hints from '../components/Hints.svelte';
 
   interface Props {
     s: TvState;
@@ -77,6 +83,19 @@
   function resume(item: ContinueItem): void {
     void run({ kind: 'launch', appId: 'stremio', action: `resume:${item.id}` });
   }
+
+  // Menu / Options on a tile opens its options sheet.
+  let optionsApp = $state<AppTile | null>(null);
+  onMount(() =>
+    pushHandler((a) => {
+      if (a !== 'menu' || optionsApp) return false;
+      const id = get(focus.focusedId);
+      const app = id?.startsWith('app:') ? tiles.find((t) => `app:${t.id}` === id && t.id !== 'add') : undefined;
+      if (!app) return false;
+      optionsApp = app;
+      return true;
+    }),
+  );
 </script>
 
 <div class="home">
@@ -96,7 +115,7 @@
           <div class="buttons">
             {#if hero.primary}
               {@const p = hero.primary}
-              <button class="tv-btn primary" use:focusable={{ group: 'hero', id: 'hero:primary', onSelect: () => run(p.action) }} onclick={() => run(p.action)}>{p.label}</button>
+              <button class="tv-btn primary" use:focusable={{ group: 'hero', id: 'hero:primary', preferred: true, onSelect: () => run(p.action) }} onclick={() => run(p.action)}>{p.label}</button>
             {/if}
             {#if hero.secondary}
               {@const sec = hero.secondary}
@@ -126,13 +145,22 @@
         </section>
       {/if}
     {:else if tab === 'media'}
-      <MediaTab {s} {client} {onopen} onresume={resume} />
+      <MediaTab {s} {client} {onopen} onresume={resume} {notify} />
     {:else if tab === 'photos'}
       <PhotosTab {client} {onopen} />
     {:else if tab === 'decor'}
       <DecorTab {s} {client} {notify} />
     {/if}
   </div>
+
+  {#if s.ui.controllerHints && tab === 'home'}
+    <Hints {s} />
+  {/if}
+
+  {#if optionsApp}
+    {@const a = optionsApp}
+    <TileOptions app={a} {client} {notify} onclose={() => (optionsApp = null)} onopen={() => selectTile(a)} />
+  {/if}
 </div>
 
 <style>

@@ -1,6 +1,6 @@
 # TV OS for Windows
 
-A TV front end for the OptiPlex + Samsung PH55: Electron launcher, a phone remote (PWA), a Quick panel shared by the TV and the phone, Samsung MDC panel control, and Advanced Settings. Brief: `HANDOFF.md` (owner's copy).
+A TV front end for the OptiPlex + Samsung PH55. It has an Electron launcher, a phone remote (PWA), a Quick panel shared by the TV and the phone, and Samsung MDC panel control. It also covers Spotify Now Playing with a music-video background, Decor (ambient) mode with Wallpaper Engine import, and Advanced Settings. The brief is `HANDOFF.md` (owner's copy).
 
 ## Run (development, no panel needed)
 
@@ -9,40 +9,80 @@ npm install
 npm run dev
 ```
 
-`npm run dev` builds and watches the web apps, starts the agent with a built-in **mock panel** and sample data (Spotify, Stremio, Twitch, NAS photos), then opens the Electron shell windowed. `npm run dev:web` skips Electron.
+`npm run dev` builds and watches the web apps, then starts the agent with a built-in **mock panel** and sample data (Spotify, Stremio, Twitch, NAS photos). It then opens the Electron shell in a window. `npm run dev:web` skips Electron.
 
 - TV: the Electron window, or http://localhost:8420/tv/?as=shell in a browser (dev only)
 - Phone: http://<PC-IP>:8420/ (pair with the code from TV → Settings → Pair a phone)
-- Advanced Settings: http://localhost:8420/admin/
+- Advanced Settings: http://localhost:8420/admin/, or on the TV under Quick panel → "Advanced" (small link at the bottom) and Settings
 
-Checks: `npm test` (unit tests), `npm run typecheck`, `npx svelte-check --tsconfig packages/<ui|shell|phone|admin>/tsconfig.json`.
+Checks: `npm run check` runs the TypeScript typecheck, svelte-check for all four web packages, and the unit tests. Each part also runs on its own: `npm run typecheck`, `npm run svelte-check`, `npm test`.
+
+## What's in it
+
+| Area | What it does |
+|---|---|
+| Launcher | Hero + app row + Continue watching, Media / Photos / Decor tabs. Menu on a tile gives Open, Close, Move, Hide and Change art. Controller hints, 4K-exact scaling. |
+| Quick panel | Panel power and input, picture presets, backlight, blue-light filter, audio output + volume, sleep timer. The same component runs on the TV and the phone. |
+| Panel (MDC) | Queue with coalescing, reconnect, mock server. Auto source switching is turned off on connect. |
+| Spotify | Now Playing with art-colour blobs. Optional muted music video found with yt-dlp: never AV1, direct HTTPS stream only, since the TV can't play YouTube's HLS. Seek with left/right. "Play on this TV" (Connect transfer). Keeps the desktop app running minimised. |
+| YouTube / Twitch / Stremio | YouTube TV window with now-playing + remote control (play/pause/seek) from the phone. Twitch embed, Stremio deep links. |
+| Games | Moonlight host list, launch a game from the TV or the phone. |
+| Decor (ambient) | Starts after N minutes idle or on request. Rules pick a scene by time, sun (day/golden/night), weekday, weather, season and holidays (built-in incl. Easter + custom). Each scene has a playlist or wallpaper, a picture preset (restored on exit), a clock and weather. Wallpapers come in several kinds: video, web (sandboxed iframe), image (Ken Burns), photo slideshow, built-ins, uploads, URLs, folders, and **Wallpaper Engine** imports (video and web; scene/application wallpapers aren't supported). |
+| Phone (PWA) | Remote, Touch (trackpad + keyboard), Quick, Apps (incl. Games) / Drop to TV, More. More has the player card with tap-to-seek, Decor card + settings, and a Wake button when the TV is unreachable (wake URL or MAC). Offline shell cache; Web Share Target. |
+| Advanced Settings | 14 sections incl. Decor Studio (wallpapers, playlists, scenes, rules, holidays, Wallpaper Engine import), Health (logs, capture the TV screen), Integrations. |
+| Watchdog | Supervisor + Windows service. Optional restart of hung apps (IsHungAppWindow). |
+
+Data lives in `.data/` in dev, `%ProgramData%\TVOS` in production. That covers the JSON config, daily + on-save backups, logs, the art cache, wallpapers and DPAPI-encrypted secrets.
 
 ## Packages
 
 | Package | What |
 |---|---|
-| `shared` | State model, WebSocket protocol, merge patches, accent colour maths, app/preset defaults |
+| `shared` | State model, WebSocket protocol, merge patches, decor types, accent colour maths, app/preset defaults |
 | `mdc` | Samsung MDC client (queue, coalescing, reconnect, TLS+PIN option) + mock panel server |
-| `agent` | Fastify + WebSocket API on :8420, panel/audio/night/apps/controller/scheduler services, integrations; `helper/TvosHelper.cs` (audio endpoints, DualSense/DS4 HID, DPAPI), built with Windows' own csc.exe |
+| `agent` | Fastify + WebSocket API on :8420. Services: panel, audio, night, apps, controller, scheduler, decor, wallpapers, games, plus integrations. `helper/TvosHelper.cs` (audio endpoints, DualSense/DS4 HID, DPAPI) is built with Windows' own csc.exe. |
 | `ui` | Design tokens, focus engine, agent client, Quick panel, sliders, accent picker, pairing |
-| `shell` | Electron main (launcher, YouTube TV window, browser) + TV renderer |
-| `phone` | PWA: Remote, Touch (trackpad + keyboard), Quick, Apps/Drop, More; Web Share Target |
-| `admin` | Advanced Settings (13 sections, live preset preview) |
+| `shell` | Electron main (launcher, YouTube TV window, browser, screen capture) + TV renderer |
+| `phone` | PWA (see above) |
+| `admin` | Advanced Settings |
 | `watchdog` | User-session supervisor + `TvosWatchdog` Windows service |
-
-Data lives in `.data/` in dev, `%ProgramData%\TVOS` in production (JSON config, daily + on-save backups, logs, art cache, DPAPI-encrypted secrets).
 
 ## Production on the OptiPlex (M10, not done yet)
 
-1. `npm run build`
-2. `scripts\setup-mdc-nic.ps1 -InterfaceAlias Ethernet` (PC 10.0.0.1, panel 10.0.0.2), then set Display link → mode "Real panel".
-3. `scripts\install-autostart.ps1` (logon task, highest run level), `scripts\install-service.ps1` (watchdog service).
-4. `tailscale serve --bg 8420` for HTTPS (needed for PWA install and Share to TV).
+From an elevated PowerShell in the project folder, signed in as the TV user:
+
+```bash
+powershell -ExecutionPolicy Bypass -File scripts\setup-media-pc.ps1 -MdcInterface Ethernet
+```
+
+The script does the following:
+1. Installs the tools with winget: Node, Git, mpv, FFmpeg, yt-dlp, Tailscale.
+2. Builds everything.
+3. Turns off toasts and Game Bar, sets sleep to never, active hours to 07:00–01:00, and the taskbar to auto-hide.
+4. Gives the wired NIC 10.0.0.1/24 for MDC.
+5. Installs autostart + the watchdog service.
+6. Runs `tailscale serve --bg 8420` for HTTPS (needed for PWA install and Share to TV).
+
+`-ShellReplacement` replaces Explorer with the launcher (undo with `-RestoreShell`). `-SkipInstall`, `-NoTweaks`, `-KeepTaskbar` and `-Windowed` are for partial runs. It ends with the steps that stay manual: auto sign-in, BIOS (Fast Boot, AC Recovery) and the panel's network settings.
 
 ## Verify on the real hardware
 
-- MDC codes on the PH55: backlight (0x58), colour tone/temperature, picture modes, PiP (0x3C/0x40/0x42/0x43) with HDMI 1 + HDMI 2, Network Standby power-on, whether a game/low-latency mode exists (optional "edit name = Game" trick).
+- MDC codes on the PH55:
+  - backlight (0x58), colour tone/temperature, picture modes;
+  - PiP (0x3C/0x40/0x42/0x43) with HDMI 1 + HDMI 2;
+  - Network Standby power-on;
+  - whether a game/low-latency mode exists (optional "edit name = Game" trick).
 - Media PC input: the DP→HDMI adapter makes it an HDMI input (default HDMI 1, configurable).
 - Stremio `stremio:///detail/…` deep links in the current desktop app; Spotify redirect URI and app quotas; YouTube TV user agent; Twitch embed from `localhost`.
+- YouTube now-playing on the phone (reads the YouTube window's media session).
+- Spotify keeper (desktop app restarted minimised); Moonlight host + game list.
+- Phone Wake button (wake URL or Wake-on-LAN MAC) and Share to TV over Tailscale HTTPS.
+- Wallpaper Engine import with the real install. The Steam library is found through `libraryfolders.vdf`; the folder can be set in Decor Studio.
 - Game audio route to the speakerset; Wake-on-WLAN timing if "PC when TV is off = Sleep".
-- 4K60 performance on UHD 630.
+- 4K60 performance on UHD 630, including video wallpapers and the 4K music-video background.
+
+## Not built yet
+
+- NAS direct connection (Media tab uses local/mapped folders for now).
+- Push alerts for the watchdog.
+- Themes beyond the accent colour.

@@ -6,6 +6,20 @@
   let { s, dataDir }: { s: TvState; dataDir: string } = $props();
   const { client, toast } = admin();
 
+  let capture = $state<string | null>(null);
+  let capturing = $state(false);
+
+  async function captureTv(): Promise<void> {
+    capturing = true;
+    try {
+      capture = (await client.api<{ url: string }>('/api/tv/capture', { method: 'POST' })).url;
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      capturing = false;
+    }
+  }
+
   async function clearResolved(): Promise<void> {
     await client.api('/api/alerts/clear', { method: 'POST' });
   }
@@ -37,10 +51,18 @@
       <span class="mono">{dataDir}</span>
     </div>
     <div class="row">
+      <button class="abtn" disabled={capturing} onclick={captureTv}>{capturing ? 'Capturing…' : 'Capture TV screen'}</button>
       <button class="abtn" onclick={restartPc}>Restart PC…</button>
       <button class="abtn" onclick={() => client.api('/api/system/restart-cancel', { method: 'POST' })}>Cancel restart</button>
     </div>
   </div>
+
+  {#if capture}
+    <div class="panel">
+      <div class="panel-head"><h2>TV screen</h2><span class="hint">The launcher window only (not apps in front of it)</span></div>
+      <img class="cap" src={capture} alt="TV screen capture" />
+    </div>
+  {/if}
 
   <div class="panel">
     <div class="panel-head">
@@ -70,5 +92,10 @@
 <style>
   tr.resolved td {
     opacity: 0.55;
+  }
+  .cap {
+    width: 100%;
+    border-radius: var(--r-2);
+    border: 1px solid var(--line);
   }
 </style>

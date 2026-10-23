@@ -21,6 +21,7 @@ export const dirs = {
   thumbs: path.join(DATA_DIR, 'thumb-cache'),
   drops: path.join(DATA_DIR, 'drops'),
   fakeNas: path.join(DATA_DIR, 'fake-nas'),
+  wallpapers: path.join(DATA_DIR, 'wallpapers'),
   mpvWatchLater: path.join(DATA_DIR, 'mpv-watch-later'),
   web: {
     tv: path.join(REPO_ROOT, 'packages', 'shell', 'dist', 'tv'),
@@ -32,7 +33,7 @@ export const dirs = {
 };
 
 export function ensureDirs(): void {
-  for (const d of [dirs.data, dirs.logs, dirs.backups, dirs.art, dirs.thumbs, dirs.drops, dirs.mpvWatchLater]) {
+  for (const d of [dirs.data, dirs.logs, dirs.backups, dirs.art, dirs.thumbs, dirs.drops, dirs.mpvWatchLater, dirs.wallpapers]) {
     fs.mkdirSync(d, { recursive: true });
   }
 }

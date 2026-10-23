@@ -57,14 +57,15 @@ export class MpvService {
       this.sock?.destroy();
       this.sock = null;
       this.ctx.hub.update((s) => {
-        s.player = { ...s.player, active: false, paused: false, path: null, title: '' };
+        s.player = { ...s.player, active: false, source: null, paused: false, path: null, title: '' };
         if (s.nowPlaying.source === 'mpv') s.nowPlaying.source = null;
       });
       this.ctx.tv.focusLauncher();
     });
     proc.on('error', (e) => log.error('mpv failed to start', { error: errMsg(e) }));
+    await this.ctx.decor.stopDecor();
     this.ctx.hub.update((s) => {
-      s.player = { active: true, path: file, title, paused: false, positionSec: 0, durationSec: 0, sampledAt: Date.now(), subtitles: '', audioTrack: '' };
+      s.player = { active: true, source: 'mpv', artUrl: null, artist: '', path: file, title, paused: false, positionSec: 0, durationSec: 0, sampledAt: Date.now(), subtitles: '', audioTrack: '' };
     });
     await this.connect();
     setTimeout(() => {

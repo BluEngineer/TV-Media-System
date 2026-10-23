@@ -63,6 +63,12 @@
       </p>
       <label for="g-wake">Measured wake time (s)</label>
       <input id="g-wake" type="number" min="0" class="w-s" bind:value={config.power.measuredWakeSec} />
+      <label for="g-wakeurl">Wake relay URL</label>
+      <input id="g-wakeurl" class="w-l mono" bind:value={config.power.wakeUrl} placeholder="http://nas.local:…/wake (sends a magic packet to this PC)" />
+      <p class="hint">
+        Used by the phone when it can't reach a sleeping PC. This PC's Wi-Fi MAC: <span class="mono">{s.system.wake.mac ?? 'unknown'}</span>. The NAS (or any
+        always-on device) needs a small endpoint that sends Wake-on-LAN to that MAC; Wake-on-WLAN support on this card must be checked.
+      </p>
       <span class="k">Pause on TV off</span>
       <label class="row"><input type="checkbox" bind:checked={config.power.pauseOnTvOff} /> Pause Spotify and the video player when the TV turns off</label>
       <span class="k">Weekly restart</span>
@@ -114,6 +120,18 @@
       </div>
       <span class="k">Trackpad speed</span>
       <div class="row"><input type="number" step="0.1" min="0.2" max="6" class="w-s" bind:value={config.pointer.speed} /></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Watchdog</h2>
+    <div class="form">
+      <span class="k">Hung apps</span>
+      <div class="row">
+        <label class="row"><input type="checkbox" bind:checked={config.watchdog.restartHungApps} /> Restart the app in front when it stops responding for</label>
+        <input type="number" min="15" max="600" class="w-s" bind:value={config.watchdog.hungSeconds} aria-label="Seconds" /> <span class="muted">s</span>
+      </div>
+      <p class="hint">Always noted in Health & alerts; restarting is optional. Agent and TV shell restarts are handled by the supervisor and the TvosWatchdog service.</p>
     </div>
   </div>
 </div>

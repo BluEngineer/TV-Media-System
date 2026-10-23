@@ -20,13 +20,15 @@
   let now = $state(Date.now());
   let controlsVisible = $state(true);
   let videoReady = $state(false);
+  // A stream the player can't decode falls back to the artwork layout.
+  let videoFailed = $state(false);
 
   const np = $derived(s.nowPlaying);
   const palette = $derived(np.palette.length >= 3 ? np.palette : [...np.palette, '#d8683a', '#2a6c8c', '#6b2a62'].slice(0, 3));
   const offset = $derived(client.serverOffset());
   const pos = $derived(livePosition(np.progressMs, np.sampledAt - offset, np.playing, np.durationMs, now));
   const pct = $derived(np.durationMs ? Math.min(100, (pos / np.durationMs) * 100) : 0);
-  const video = $derived(np.musicVideo.enabled && np.musicVideo.status === 'ready' && !!np.musicVideo.streamUrl);
+  const video = $derived(np.musicVideo.enabled && np.musicVideo.status === 'ready' && !!np.musicVideo.streamUrl && !videoFailed);
   const hasTrack = $derived(np.source === 'spotify' && !!np.title);
 
   $effect(() => {
@@ -35,10 +37,18 @@
     controlsVisible = since < 5000;
   });
 
+  // A primitive derived, so the reset below runs only when the stream changes
+  // (not on every state patch, which replaces the nowPlaying object).
+  const streamUrl = $derived(np.musicVideo.streamUrl);
   $effect(() => {
-    void np.musicVideo.streamUrl;
+    void streamUrl;
     videoReady = false;
+    videoFailed = false;
   });
+
+  function seek(deltaMs: number): void {
+    void act({ t: 'media.control', action: 'seek', positionMs: Math.max(0, Math.min(np.durationMs - 1000, pos + deltaMs)) });
+  }
 
   async function act(msg: Parameters<AgentClient['request']>[0]): Promise<void> {
     try {
@@ -70,18 +80,21 @@
   <div class="blob b" aria-hidden="true"></div>
   <div class="blob c" aria-hidden="true"></div>
 
-  {#if video && np.musicVideo.streamUrl}
+  {#if video && streamUrl}
     <!-- svelte-ignore a11y_media_has_caption -->
     <video
       class="mv"
       class:ready={videoReady}
-      src={np.musicVideo.streamUrl}
+      src={streamUrl}
       autoplay
       muted
       loop
       playsinline
       oncanplay={() => (videoReady = true)}
-      onerror={() => (videoReady = false)}
+      onerror={() => {
+        videoReady = false;
+        videoFailed = true;
+      }}
     ></video>
   {/if}
   <div class="scrim" class:video></div>
@@ -102,7 +115,16 @@
           <h1>{np.title}</h1>
           <div class="artist">{np.artist}</div>
 
-          <div class="progress">
+          <div
+            class="progress"
+            role="slider"
+            tabindex="-1"
+            aria-label="Position"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(np.durationMs / 1000)}
+            aria-valuenow={Math.round(pos / 1000)}
+            use:focusable={{ group: 'np-progress', onKey: (d) => (d === 'left' || d === 'right' ? (seek(d === 'right' ? 10_000 : -10_000), true) : false) }}
+          >
             <div class="track"><div class="fill" style:width="{pct}%"></div></div>
             <div class="times num"><span>{formatClock(pos)}</span><span>-{formatClock(Math.max(0, np.durationMs - pos))}</span></div>
           </div>
@@ -131,6 +153,9 @@
               <span class="dot"></span>
               Music video · {np.musicVideo.enabled ? (np.musicVideo.status === 'searching' ? 'Finding…' : np.musicVideo.status === 'unavailable' ? 'Not found' : np.musicVideo.status === 'error' ? 'Error' : 'On') : 'Off'}
             </button>
+            {#if !np.onThisDevice}
+              <button class="mvbtn" use:focusable={{ group: 'np', onSelect: () => act({ t: 'spotify.transfer' }) }}>Play on this TV</button>
+            {/if}
           </div>
         </div>
       </div>
@@ -347,6 +372,18 @@
   .track {
     height: 4px;
     background: rgba(243, 242, 239, 0.22);
+    transition: height var(--t-fast) var(--ease);
+  }
+  .progress {
+    outline: none;
+    padding: 0.5rem 0;
+    margin: -0.5rem 0;
+  }
+  .progress:global(.focused) .track {
+    height: 8px;
+  }
+  .progress:global(.focused) .times {
+    color: var(--white);
   }
   .fill {
     height: 4px;

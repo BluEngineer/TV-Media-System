@@ -4,6 +4,7 @@
   import { formatClock, livePosition, type TvState } from '@tvos/shared';
   import { AccentPicker, Icon, type AgentClient } from '@tvos/ui';
   import { buzz } from '../lib/press';
+  import DecorSettings from '../components/DecorSettings.svelte';
 
   interface Props {
     s: TvState;
@@ -77,20 +78,38 @@
 
 <div class="screen">
   {#if s.player.active}
+    {@const p = s.player}
+    {@const ppos = p.paused ? p.positionSec : p.positionSec + (now - (p.sampledAt - client.serverOffset())) / 1000}
     <section class="card np">
-      <div class="h-label">Video player</div>
-      <strong class="title">{s.player.title || 'Video'}</strong>
-      <span class="muted num">{formatClock(s.player.positionSec * 1000)} / {formatClock(s.player.durationSec * 1000)}</span>
+      <div class="row">
+        {#if p.artUrl}<img src={p.artUrl} alt="" />{/if}
+        <div class="meta">
+          <div class="h-label">{p.source === 'youtube' ? 'YouTube' : 'Video player'}</div>
+          <strong class="title">{p.title || 'Video'}</strong>
+          {#if p.artist}<span class="muted">{p.artist}</span>{/if}
+        </div>
+      </div>
+      <button
+        class="bar seek"
+        aria-label="Seek"
+        onclick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          act({ t: 'player.command', command: 'seek', value: Math.round(((e.clientX - r.left) / r.width) * p.durationSec) });
+        }}><div style:width="{p.durationSec ? Math.min(100, (ppos / p.durationSec) * 100) : 0}%"></div></button
+      >
+      <div class="times muted num"><span>{formatClock(ppos * 1000)}</span><span>{formatClock(p.durationSec * 1000)}</span></div>
       <div class="ctrls">
         <button class="pbtn" aria-label="Back 10 seconds" onclick={() => act({ t: 'player.command', command: 'prev' })}><Icon name="prev" size="1.125rem" /></button>
-        <button class="pbtn primary" onclick={() => act({ t: 'player.command', command: 'toggle' })}>{s.player.paused ? 'Play' : 'Pause'}</button>
+        <button class="pbtn primary" onclick={() => act({ t: 'player.command', command: 'toggle' })}>{p.paused ? 'Play' : 'Pause'}</button>
         <button class="pbtn" aria-label="Forward 30 seconds" onclick={() => act({ t: 'player.command', command: 'next' })}><Icon name="next" size="1.125rem" /></button>
       </div>
-      <div class="ctrls">
-        <button class="pbtn" onclick={() => act({ t: 'player.command', command: 'sub' })}>Subtitles · {s.player.subtitles || 'Off'}</button>
-        <button class="pbtn" onclick={() => act({ t: 'player.command', command: 'audio' })}>Audio · {s.player.audioTrack || '1'}</button>
-        <button class="pbtn" onclick={() => act({ t: 'player.command', command: 'stop' })}>Stop</button>
-      </div>
+      {#if p.source === 'mpv'}
+        <div class="ctrls">
+          <button class="pbtn" onclick={() => act({ t: 'player.command', command: 'sub' })}>Subtitles · {p.subtitles || 'Off'}</button>
+          <button class="pbtn" onclick={() => act({ t: 'player.command', command: 'audio' })}>Audio · {p.audioTrack || '1'}</button>
+          <button class="pbtn" onclick={() => act({ t: 'player.command', command: 'stop' })}>Stop</button>
+        </div>
+      {/if}
     </section>
   {:else if np.title}
     <section class="card np">
@@ -102,13 +121,23 @@
           <span class="muted">{np.artist}</span>
         </div>
       </div>
-      <div class="bar"><div style:width="{np.durationMs ? (pos / np.durationMs) * 100 : 0}%"></div></div>
+      <button
+        class="bar seek"
+        aria-label="Seek"
+        onclick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          act({ t: 'media.control', action: 'seek', positionMs: Math.round(((e.clientX - r.left) / r.width) * np.durationMs) });
+        }}><div style:width="{np.durationMs ? (pos / np.durationMs) * 100 : 0}%"></div></button
+      >
       <div class="times muted num"><span>{formatClock(pos)}</span><span>{formatClock(np.durationMs)}</span></div>
       <div class="ctrls">
         <button class="pbtn" aria-label="Previous" onclick={() => act({ t: 'media.control', action: 'prev' })}><Icon name="prev" size="1.125rem" /></button>
         <button class="pbtn primary" onclick={() => act({ t: 'media.control', action: 'playpause' })}>{np.playing ? 'Pause' : 'Play'}</button>
         <button class="pbtn" aria-label="Next" onclick={() => act({ t: 'media.control', action: 'next' })}><Icon name="next" size="1.125rem" /></button>
       </div>
+      {#if !np.onThisDevice && !guest}
+        <button class="pbtn" onclick={() => act({ t: 'spotify.transfer' })}>Play on the TV{np.device ? ` (now on ${np.device})` : ''}</button>
+      {/if}
       {#if !guest}
         <button class="pbtn" class:on={np.musicVideo.enabled} onclick={() => act({ t: 'nowplaying.musicVideo', enabled: !np.musicVideo.enabled })}>
           Music video · {np.musicVideo.enabled ? (np.musicVideo.status === 'searching' ? 'finding…' : np.musicVideo.status === 'ready' ? 'on' : np.musicVideo.status) : 'off'}
@@ -131,6 +160,35 @@
   {/if}
 
   {#if !guest}
+    <section class="card">
+      <div class="h-label">Decor</div>
+      {#if s.decor.active}
+        <p class="line">Showing <strong>{s.decor.scene?.name}</strong>{s.decor.reason === 'idle' ? ' (started after idle)' : ''}.</p>
+        <div class="chips two">
+          <button class="pbtn" onclick={() => act({ t: 'decor.next' })}>Next wallpaper</button>
+          <button class="pbtn primary" onclick={() => act({ t: 'decor.stop' })}>Stop decor</button>
+        </div>
+      {:else}
+        <p class="line muted small">
+          Now it would show “{s.decor.suggested?.sceneName ?? '—'}”{s.decor.suggested?.rule ? ` (rule: ${s.decor.suggested.rule})` : ''}. {s.decor.idle.enabled
+            ? `Starts by itself after ${s.decor.idle.minutes} min idle.`
+            : 'Idle start is off.'}
+        </p>
+        <button class="pbtn primary" onclick={() => act({ t: 'decor.start' })}>Start decor</button>
+      {/if}
+      {#if s.decor.scenes.length > 1}
+        <div class="chips">
+          {#each s.decor.scenes as sc (sc.id)}
+            <button class="pbtn" class:on={s.decor.active && s.decor.scene?.id === sc.id} onclick={() => act({ t: 'decor.start', sceneId: sc.id })}>{sc.name}</button>
+          {/each}
+        </div>
+      {/if}
+      <details>
+        <summary class="muted small">Decor settings</summary>
+        <DecorSettings {client} onmessage={(t) => (msg = t)} />
+      </details>
+    </section>
+
     <section class="card">
       <div class="h-label">Sleep</div>
       {#if s.sleep.active}
@@ -234,6 +292,29 @@
   .bar div {
     height: 3px;
     background: var(--accent);
+  }
+  .bar.seek {
+    display: block;
+    width: 100%;
+    height: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: linear-gradient(rgba(236, 238, 242, 0.16), rgba(236, 238, 242, 0.16)) center / 100% 3px no-repeat;
+    position: relative;
+  }
+  .bar.seek div {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .line strong {
+    color: var(--text);
+  }
+  details summary {
+    cursor: pointer;
+    padding: 0.25rem 0;
+    margin-bottom: 0.5rem;
   }
   .times {
     display: flex;

@@ -19,6 +19,7 @@ export interface Win32 {
   IsIconic: (hwnd: number) => boolean;
   IsWindow: (hwnd: number) => boolean;
   IsWindowVisible: (hwnd: number) => boolean;
+  IsHungAppWindow: (hwnd: number) => boolean;
   GetWindowThreadProcessId: (hwnd: number, pid: number[]) => number;
   AttachThreadInput: (a: number, b: number, attach: boolean) => boolean;
   AllowSetForegroundWindow: (pid: number) => boolean;
@@ -88,6 +89,7 @@ export function win(): Win32 | null {
       IsIconic: f(user32, 'bool __stdcall IsIconic(intptr_t hwnd)') as Win32['IsIconic'],
       IsWindow: f(user32, 'bool __stdcall IsWindow(intptr_t hwnd)') as Win32['IsWindow'],
       IsWindowVisible: f(user32, 'bool __stdcall IsWindowVisible(intptr_t hwnd)') as Win32['IsWindowVisible'],
+      IsHungAppWindow: f(user32, 'bool __stdcall IsHungAppWindow(intptr_t hwnd)') as Win32['IsHungAppWindow'],
       GetWindowThreadProcessId: f(user32, 'uint32 __stdcall GetWindowThreadProcessId(intptr_t hwnd, _Out_ uint32 *pid)') as Win32['GetWindowThreadProcessId'],
       AttachThreadInput: f(user32, 'bool __stdcall AttachThreadInput(uint32 a, uint32 b, bool attach)') as Win32['AttachThreadInput'],
       AllowSetForegroundWindow: f(user32, 'bool __stdcall AllowSetForegroundWindow(uint32 pid)') as Win32['AllowSetForegroundWindow'],

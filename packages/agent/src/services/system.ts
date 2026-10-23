@@ -38,13 +38,30 @@ export class SystemService {
     const cfg = this.ctx.config.get();
     const ip = this.lanAddress();
     const lan = cfg.network.publicUrl || (ip ? `http://${ip}:${cfg.network.port}` : null);
-    const tailscale = cfg.network.tailscaleUrl || null;
+    const tailscale = cfg.network.tailscaleUrl || this.ctx.hub.s.system.urls.tailscale || null;
     const cur = this.ctx.hub.s.system.urls;
     if (cur.lan !== lan || cur.tailscale !== tailscale) {
       this.ctx.hub.update((s) => {
         s.system.urls = { lan, tailscale };
       });
     }
+    const wake = { url: cfg.power.wakeUrl, mac: this.lanMac() };
+    const w = this.ctx.hub.s.system.wake;
+    if (w.url !== wake.url || w.mac !== wake.mac) {
+      this.ctx.hub.update((s) => {
+        s.system.wake = wake;
+      });
+    }
+  }
+
+  /** MAC of the adapter the phone reaches us on (what a Wake-on-LAN relay needs). */
+  lanMac(): string | null {
+    const ip = this.lanAddress();
+    for (const addrs of Object.values(os.networkInterfaces())) {
+      const hit = addrs?.find((a) => a.address === ip);
+      if (hit) return hit.mac.toUpperCase();
+    }
+    return null;
   }
 
   /** Reads the tailnet name from `tailscale status --json` when no URL is configured. */

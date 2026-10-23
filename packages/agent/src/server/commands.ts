@@ -18,6 +18,12 @@ function launcherInFront(ctx: Ctx): boolean {
 }
 
 export async function mediaControl(ctx: Ctx, action: 'playpause' | 'next' | 'prev' | 'seek' | 'stop', positionMs?: number): Promise<void> {
+  const p = ctx.hub.s.player;
+  if (p.active && p.source === 'youtube') {
+    const map = { playpause: 'toggle', next: 'forward', prev: 'back', seek: 'seek', stop: 'pause' } as const;
+    ctx.shell.send({ cmd: 'youtube', action: map[action], value: positionMs !== undefined ? positionMs / 1000 : undefined });
+    return;
+  }
   if (ctx.mpv.active) {
     const map = { playpause: 'toggle', next: 'next', prev: 'prev', seek: 'seek', stop: 'stop' } as const;
     return ctx.mpv.command(map[action], positionMs !== undefined ? positionMs / 1000 : undefined);
@@ -132,8 +138,29 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.musicVideo.setEnabled(!!msg.enabled);
     case 'nowplaying.videoOverride':
       return ctx.musicVideo.override(msg.url);
-    case 'player.command':
+    case 'player.command': {
+      if (ctx.hub.s.player.source === 'youtube') {
+        const map = { pause: 'pause', play: 'play', toggle: 'toggle', seek: 'seek', stop: 'pause', next: 'forward', prev: 'back', sub: null, audio: null } as const;
+        const action = map[msg.command];
+        if (action) ctx.shell.send({ cmd: 'youtube', action, value: msg.value });
+        return;
+      }
       return ctx.mpv.command(msg.command, msg.value);
+    }
+    case 'app.close':
+      return ctx.apps.close(msg.appId);
+    case 'app.edit':
+      return ctx.apps.edit(msg.appId, { hidden: msg.hidden, move: msg.move });
+    case 'decor.start':
+      return ctx.decor.startDecor('manual', msg.sceneId);
+    case 'decor.stop':
+      return ctx.decor.stopDecor();
+    case 'decor.next':
+      return ctx.decor.next();
+    case 'spotify.transfer':
+      return ctx.spotify.transferHere();
+    case 'game.launch':
+      return ctx.games.launch(msg.name);
     case 'theme.accent': {
       const hex = normalizeHex(msg.color);
       if (!hex) throw new Error('Not a colour');
@@ -151,6 +178,8 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
     case 'shell.hello':
     case 'shell.screen':
     case 'shell.heartbeat':
+    case 'shell.activity':
+    case 'shell.media':
       return; // handled in ws.ts
   }
   log.warn('Unhandled message', { t: (msg as { t: string }).t, from: who.deviceId });

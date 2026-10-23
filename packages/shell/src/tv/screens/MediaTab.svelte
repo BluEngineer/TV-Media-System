@@ -9,9 +9,10 @@
     client: AgentClient;
     onopen: (screen: Record<string, unknown> & { name: string }) => void;
     onresume: (item: ContinueItem) => void;
+    notify?: (t: string) => void;
   }
 
-  let { s, client, onopen, onresume }: Props = $props();
+  let { s, client, onopen, onresume, notify }: Props = $props();
   let roots = $state<{ index: number; name: string }[]>([]);
 
   onMount(async () => {
@@ -73,6 +74,34 @@
       <p class="empty">{s.integrations.twitch === 'connected' ? 'Nobody you follow is live.' : 'Connect Twitch in Advanced Settings → Integrations.'}</p>
     {/if}
   </section>
+
+  {#if s.games.length || s.integrations.moonlight !== 'unconfigured'}
+    <section>
+      <h2 class="section-title">Games · Moonlight</h2>
+      {#if s.games.length}
+        <div class="row">
+          {#each s.games as g (g.name)}
+            <article class="stream">
+              <button
+                class="thumb"
+                aria-label={g.name}
+                use:focusable={{ group: 'm-games', onSelect: () => client.request({ t: 'game.launch', name: g.name }, 25_000).catch((e) => notify?.((e as Error).message)) }}
+              >
+                {#if g.art}<img src={g.art} alt="" loading="lazy" />{:else}<span class="gname">{g.name}</span>{/if}
+              </button>
+              <div class="title">{g.name}</div>
+            </article>
+          {/each}
+        </div>
+      {:else}
+        <p class="empty">
+          {s.integrations.moonlight === 'missing'
+            ? 'Moonlight is not installed on this PC.'
+            : 'Could not list games: pair this PC with the gaming PC in Moonlight first, then check the host in Advanced Settings.'}
+        </p>
+      {/if}
+    </section>
+  {/if}
 
   <section>
     <h2 class="section-title">Videos</h2>
@@ -172,6 +201,18 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .gname {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+    text-align: center;
+    background: linear-gradient(135deg, #1d2a4a, #0c111c);
   }
   .folder {
     width: 15rem;

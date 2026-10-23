@@ -7,7 +7,8 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
 import QRCode from 'qrcode';
-import { DEFAULT_PRESETS, normalizeHex, type AppEntry, type PanelPicture, type Preset } from '@tvos/shared';
+import { DEFAULT_PRESETS, normalizeHex, type AppEntry, type DecorConfig, type PanelPicture, type Preset } from '@tvos/shared';
+import { BUILTIN_HOLIDAYS } from '../services/decor';
 import type { Ctx } from '../ctx';
 import type { Principal } from '../auth';
 import type { Config, NightConfig, Secrets } from '../config/schema';
@@ -432,9 +433,116 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
     return { ok: true, inSeconds: 15 };
   });
 
+  // Screenshot of the TV launcher window (diagnostics over TeamViewer / Tailscale).
+  const captureFile = path.join(dirs.data, 'captures', 'tv.jpg');
+  app.post('/api/tv/capture', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const before = fs.existsSync(captureFile) ? fs.statSync(captureFile).mtimeMs : 0;
+    ctx.shell.send({ cmd: 'capture' });
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 200));
+      if (fs.existsSync(captureFile) && fs.statSync(captureFile).mtimeMs > before) return { ok: true, url: `/api/tv/capture.jpg?t=${Date.now()}` };
+    }
+    return reply.code(504).send({ error: 'The TV shell did not answer (is the Electron window running?)' });
+  });
+
+  app.get('/api/tv/capture.jpg', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    if (!fs.existsSync(captureFile)) return reply.code(404).send();
+    reply.type('image/jpeg');
+    reply.header('Cache-Control', 'no-store');
+    return reply.send(fs.createReadStream(captureFile));
+  });
+
   app.post('/api/system/restart-cancel', async (req, reply) => {
     if (!guard('owner', req, reply)) return;
     ctx.system.cancelRestart();
+    return { ok: true };
+  });
+
+  // ───── Decor Studio / ambient (§5.14, §5.15) ─────
+  app.get('/api/decor', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const c = ctx.decor.context();
+    return {
+      config: ctx.decorStore.get(),
+      wallpapers: ctx.decor.library.all(),
+      builtinHolidays: BUILTIN_HOLIDAYS,
+      context: { weather: c.weather, season: c.season, sun: c.sun, holidays: c.holidays },
+      suggested: ctx.hub.s.decor.suggested,
+    };
+  });
+
+  app.put<{ Body: DecorConfig }>('/api/decor', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const next = req.body;
+    if (!next || !Array.isArray(next.scenes) || !Array.isArray(next.playlists) || !Array.isArray(next.rules)) return reply.code(400).send({ error: 'Invalid decor config' });
+    ctx.decorStore.set(next);
+    ctx.backups.create('save');
+    return { ok: true };
+  });
+
+  app.get('/api/decor/wallpaper-engine', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    return { candidates: ctx.decor.library.scanWallpaperEngine(ctx.decorStore.get().wallpaperEngineDir) };
+  });
+
+  app.get<{ Querystring: { path: string } }>('/api/decor/we-preview', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const file = ctx.decor.library.previewFile(String(req.query.path ?? ''));
+    if (!file) return reply.code(404).send();
+    const ext = path.extname(file).toLowerCase();
+    reply.type(ext === '.gif' ? 'image/gif' : ext === '.png' ? 'image/png' : 'image/jpeg');
+    reply.header('Cache-Control', 'private, max-age=3600');
+    return reply.send(fs.createReadStream(file));
+  });
+
+  app.post<{ Body: { paths: string[] } }>('/api/decor/wallpaper-engine/import', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const done = await ctx.decor.library.importWallpaperEngine(Array.isArray(req.body?.paths) ? req.body.paths : [], ctx.decorStore.get().wallpaperEngineDir);
+    ctx.decor.publish();
+    return { imported: done };
+  });
+
+  app.post('/api/decor/wallpapers/upload', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    let name = '';
+    let added = null;
+    for await (const part of req.parts()) {
+      if (part.type === 'field' && part.fieldname === 'name') name = String(part.value ?? '');
+      else if (part.type === 'file') added = await ctx.decor.library.addUpload(name, part.filename, await part.toBuffer(), part.mimetype);
+    }
+    if (!added) return reply.code(400).send({ error: 'No file' });
+    ctx.decor.publish();
+    return added;
+  });
+
+  app.post<{ Body: { name?: string; url: string } }>('/api/decor/wallpapers/url', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const w = ctx.decor.library.addUrl(String(req.body?.name ?? ''), String(req.body?.url ?? ''));
+    ctx.decor.publish();
+    return w;
+  });
+
+  app.post<{ Body: { name?: string; root: number; path: string } }>('/api/decor/wallpapers/folder', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const w = ctx.decor.library.addFolder(String(req.body?.name ?? ''), Number(req.body?.root ?? 0), String(req.body?.path ?? ''));
+    ctx.decor.publish();
+    return w;
+  });
+
+  app.patch<{ Params: { id: string }; Body: { name: string } }>('/api/decor/wallpapers/:id', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const w = ctx.decor.library.rename(req.params.id, String(req.body?.name ?? ''));
+    ctx.decor.publish();
+    return w;
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/decor/wallpapers/:id', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    ctx.decor.library.remove(req.params.id);
+    ctx.decor.publish();
     return { ok: true };
   });
 
@@ -466,6 +574,8 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
   app.get('/tv', async (_req, reply) => reply.redirect('/tv/'));
   app.get('/admin', async (_req, reply) => reply.redirect('/admin/'));
   await app.register(fastifyStatic, { root: dirs.art, prefix: '/art/', decorateReply: false, cacheControl: false, setHeaders: (res) => res.header('Cache-Control', 'public, max-age=604800') });
+  // Wallpapers (videos stream with range requests; web wallpapers run sandboxed in an iframe on the TV).
+  await app.register(fastifyStatic, { root: dirs.wallpapers, prefix: '/wallpapers/', decorateReply: false, cacheControl: false, setHeaders: (res) => res.header('Cache-Control', 'public, max-age=86400') });
 
   // WebSocket upgrades
   app.server.on('upgrade', (req, socket, head) => {

@@ -1,6 +1,8 @@
 // The single state snapshot the agent broadcasts to the TV shell and phones.
 // Clients receive the full snapshot on connect, then merge patches (see patch.ts).
 
+import type { DecorState } from './decor';
+
 export type InputSource = 'media' | 'game';
 export type AudioOutput = 'speakerset' | 'tv';
 export type Corner = 'tl' | 'tr' | 'bl' | 'br';
@@ -153,6 +155,8 @@ export interface SystemState {
   /** URLs the phone can reach the agent on (LAN, Tailscale). */
   urls: { lan: string | null; tailscale: string | null };
   notice: string | null;
+  /** For "PC when TV is off = Sleep": a relay URL the phone calls to wake the PC, and its MAC. */
+  wake: { url: string; mac: string | null };
 }
 
 export interface UiState {
@@ -230,6 +234,9 @@ export interface IntegrationsState {
   twitchLive: TwitchStream[];
   /** Pending OAuth device-code prompts (Twitch) shown in settings. */
   deviceCode: { service: string; userCode: string; verificationUri: string; expiresAt: number } | null;
+  moonlight: 'unconfigured' | 'ok' | 'error' | 'missing';
+  /** The Spotify desktop app on this PC is visible as a Connect device. */
+  spotifyDeviceHere: boolean;
 }
 
 export interface AlertItem {
@@ -242,8 +249,12 @@ export interface AlertItem {
 }
 
 export interface MediaPlayerState {
-  /** mpv is running and has a file loaded. */
+  /** A video is playing: mpv (local/NAS files) or YouTube in its TV window. */
   active: boolean;
+  source: 'mpv' | 'youtube' | null;
+  artUrl: string | null;
+  /** YouTube channel, when known. */
+  artist: string;
   path: string | null;
   title: string;
   paused: boolean;
@@ -252,6 +263,12 @@ export interface MediaPlayerState {
   sampledAt: number;
   subtitles: string;
   audioTrack: string;
+}
+
+/** A game the gaming PC offers through Moonlight (Sunshine/GeForce Experience apps). */
+export interface GameEntry {
+  name: string;
+  art: string | null;
 }
 
 export interface TvState {
@@ -271,6 +288,8 @@ export interface TvState {
   continueWatching: ContinueItem[];
   integrations: IntegrationsState;
   alerts: AlertItem[];
+  decor: DecorState;
+  games: GameEntry[];
 }
 
 export const DEFAULT_ACCENT = '#C6F432';
@@ -339,6 +358,9 @@ export function initialState(): TvState {
     nowPlaying: emptyNowPlaying(),
     player: {
       active: false,
+      source: null,
+      artUrl: null,
+      artist: '',
       path: null,
       title: '',
       paused: false,
@@ -361,6 +383,7 @@ export function initialState(): TvState {
       location: { name: 'Amsterdam', lat: 52.37, lon: 4.89 },
       urls: { lan: null, tailscale: null },
       notice: null,
+      wake: { url: '', mac: null },
     },
     ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, controllerHints: false },
     shell: { connected: false, screen: 'home', lastSeen: null, childWindow: null },
@@ -377,7 +400,20 @@ export function initialState(): TvState {
       mpv: 'missing',
       twitchLive: [],
       deviceCode: null,
+      moonlight: 'unconfigured',
+      spotifyDeviceHere: false,
     },
     alerts: [],
+    decor: {
+      active: false,
+      reason: null,
+      scene: null,
+      suggested: null,
+      scenes: [],
+      idle: { enabled: true, minutes: 15 },
+      context: null,
+      skip: 0,
+    },
+    games: [],
   };
 }

@@ -154,6 +154,7 @@ export class ControllerService {
     const pressed = mask & ~pad.mask;
     const prevMask = pad.mask;
     pad.mask = mask;
+    if (mask !== prevMask) this.ctx.decor?.activity();
 
     if (pressed & B.HOME && this.ctx.config.get().controller.globalHome) {
       log.debug('Home button');

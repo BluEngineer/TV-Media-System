@@ -75,6 +75,8 @@
       <select id="d-game" class="w-m" bind:value={config.mdc.inputs.game}>
         {#each INPUTS as i (i.code)}<option value={i.code}>{i.name}</option>{/each}
       </select>
+      <span class="k">Auto source switching</span>
+      <label class="row"><input type="checkbox" bind:checked={config.mdc.forceAutoSourceOff} /> Keep the panel's auto source switching off (the app controls the input)</label>
       <span class="k">Game mode trick</span>
       <label class="row"><input type="checkbox" bind:checked={config.mdc.gameEditName} /> Name the gaming input “Game” over MDC (enables game mode on some Samsung firmwares; verify)</label>
       <label for="d-poll">Status poll</label>

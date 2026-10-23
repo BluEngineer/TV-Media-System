@@ -11,4 +11,9 @@ contextBridge.exposeInMainWorld('tvos', {
   onChild: (cb: (id: string | null) => void) => {
     ipcRenderer.on('tvos:child', (_e, id: string | null) => cb(id));
   },
+  youtube: (action: string, value?: number) => ipcRenderer.send('tvos:youtube', action, value),
+  capture: () => ipcRenderer.invoke('tvos:capture'),
+  onMedia: (cb: (media: unknown) => void) => {
+    ipcRenderer.on('tvos:media', (_e, media: unknown) => cb(media));
+  },
 });

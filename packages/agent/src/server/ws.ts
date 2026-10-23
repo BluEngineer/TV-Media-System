@@ -101,6 +101,8 @@ export class WsHub implements ShellBridge {
       return;
     }
     if (role === 'guest' && this.expired(client)) return;
+    // Any real input (phone, TV) counts as activity for the ambient idle timer.
+    if (msg.t !== 'shell.heartbeat' && msg.t !== 'shell.screen' && msg.t !== 'shell.media' && msg.t !== 'ping') this.ctx.decor?.activity();
 
     if (role === 'shell') {
       // A secondary (browser preview) TV next to the Electron one only listens.
@@ -151,7 +153,38 @@ export class WsHub implements ShellBridge {
         s.shell.connected = true;
         s.shell.lastSeen = now;
       });
+    } else if (msg.t === 'shell.media') {
+      this.onShellMedia(msg.media);
     }
+  }
+
+  /** YouTube TV's playback, read by the shell from its window, becomes the "player" (phone mini controls). */
+  private onShellMedia(m: import('@tvos/shared').ShellMedia | null): void {
+    const p = this.ctx.hub.s.player;
+    if (!m) {
+      if (p.source === 'youtube') {
+        this.ctx.hub.update((s) => {
+          s.player = { ...s.player, active: false, source: null, title: '', artUrl: null };
+        });
+      }
+      return;
+    }
+    if (p.source === 'mpv' && p.active) return;
+    this.ctx.hub.update((s) => {
+      s.player = {
+        ...s.player,
+        active: true,
+        source: 'youtube',
+        path: null,
+        title: m.title || 'YouTube',
+        artUrl: m.artUrl,
+        paused: m.paused,
+        positionSec: m.positionSec,
+        durationSec: m.durationSec,
+        sampledAt: Date.now(),
+        artist: m.artist,
+      };
+    });
   }
 
   send(command: ShellCommand): void {

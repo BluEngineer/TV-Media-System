@@ -89,6 +89,11 @@ function createMain(): void {
   });
   main.setMenuBarVisibility(false);
   main.once('ready-to-show', () => main?.show());
+  if (FULLSCREEN) {
+    // Production (§5.1): stay above the taskbar and stray windows while the launcher is in front.
+    main.on('focus', () => main?.setAlwaysOnTop(true, 'screen-saver'));
+    main.on('blur', () => main?.setAlwaysOnTop(false));
+  }
   main.webContents.setWindowOpenHandler(({ url }) => {
     openChild({ kind: 'browser', url, appId: 'browser', toolbar: true });
     return { action: 'deny' };
@@ -267,6 +272,62 @@ function openAdmin(): void {
     focusMain();
   });
 }
+
+// ───── YouTube TV: read what plays (for the phone's mini controls) and control it ─────
+
+const READ_MEDIA = `(() => {
+  const v = document.querySelector('video');
+  if (!v || !(v.currentSrc || v.src) || !isFinite(v.duration)) return null;
+  const md = navigator.mediaSession && navigator.mediaSession.metadata;
+  const art = md && md.artwork && md.artwork.length ? md.artwork[md.artwork.length - 1].src : null;
+  return { title: md ? md.title : document.title, artist: md ? md.artist : '', artUrl: art, positionSec: v.currentTime, durationSec: v.duration, paused: v.paused };
+})()`;
+
+let lastMediaKey = '';
+setInterval(async () => {
+  const yt = children.get('youtube');
+  let media: unknown = null;
+  if (yt instanceof BrowserWindow && !yt.isDestroyed()) {
+    try {
+      media = await yt.webContents.executeJavaScript(READ_MEDIA, true);
+    } catch {
+      media = null;
+    }
+  }
+  // Send changes, plus a position refresh every few seconds while playing.
+  const m = media as { title: string; paused: boolean; positionSec: number } | null;
+  const key = m ? `${m.title}|${m.paused}|${Math.floor(m.positionSec / 5)}` : 'none';
+  if (key !== lastMediaKey) {
+    lastMediaKey = key;
+    main?.webContents.send('tvos:media', media);
+  }
+}, 1000);
+
+ipcMain.on('tvos:youtube', (_e, action: string, value?: number) => {
+  const yt = children.get('youtube');
+  if (!(yt instanceof BrowserWindow) || yt.isDestroyed()) return;
+  const n = Number(value ?? 0);
+  const js: Record<string, string> = {
+    toggle: 'v.paused ? v.play() : v.pause()',
+    play: 'v.play()',
+    pause: 'v.pause()',
+    seek: `v.currentTime = ${Math.max(0, n)}`,
+    forward: 'v.currentTime = Math.min(v.duration, v.currentTime + 30)',
+    back: 'v.currentTime = Math.max(0, v.currentTime - 10)',
+  };
+  if (!js[action]) return;
+  void yt.webContents.executeJavaScript(`(() => { const v = document.querySelector('video'); if (v) { ${js[action]}; } })()`, true).catch(() => undefined);
+});
+
+// Screenshot of the launcher window for Advanced Settings → Health (remote diagnostics).
+ipcMain.handle('tvos:capture', async () => {
+  if (!main) return false;
+  const img = await main.webContents.capturePage();
+  const dir = path.join(DATA_DIR, 'captures');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tv.jpg'), img.toJPEG(85));
+  return true;
+});
 
 ipcMain.handle('tvos:info', () => ({ token: readToken(), hwnd: main ? hwndOf(main) : null, pid: process.pid, version: VERSION, dev: DEV }));
 ipcMain.on('tvos:openWindow', (_e, spec: WindowSpec) => openChild(spec));

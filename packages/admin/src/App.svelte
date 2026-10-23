@@ -11,6 +11,7 @@
   import Display from './sections/Display.svelte';
   import Audio from './sections/Audio.svelte';
   import Night from './sections/Night.svelte';
+  import Decor from './sections/Decor.svelte';
   import Schedules from './sections/Schedules.svelte';
   import Integrations from './sections/Integrations.svelte';
   import Media from './sections/Media.svelte';
@@ -41,6 +42,7 @@
     { id: 'display', name: 'Display link' },
     { id: 'audio', name: 'Audio' },
     { id: 'night', name: 'Blue light' },
+    { id: 'decor', name: 'Decor Studio' },
     { id: 'schedules', name: 'Schedules' },
     { id: 'integrations', name: 'Integrations' },
     { id: 'media', name: 'Media (NAS)' },
@@ -171,6 +173,8 @@
             <Audio bind:config {s} />
           {:else if section === 'night'}
             <Night {s} />
+          {:else if section === 'decor'}
+            <Decor {s} />
           {:else if section === 'schedules'}
             <Schedules bind:config />
           {:else if section === 'integrations'}

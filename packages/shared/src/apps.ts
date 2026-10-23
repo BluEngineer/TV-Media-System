@@ -131,6 +131,18 @@ export const DEFAULT_APPS: AppEntry[] = [
     icon: 'studio',
     tint: ['#c9553a', '#6e263a'],
   },
+  {
+    id: 'teamviewer',
+    name: 'TeamViewer',
+    type: 'exe',
+    command: '%ProgramFiles%\\TeamViewer\\TeamViewer.exe',
+    candidates: ['%ProgramFiles(x86)%\\TeamViewer\\TeamViewer.exe'],
+    processNames: ['teamviewer.exe'],
+    icon: 'remote',
+    tint: ['#1f6fd1', '#0d2f63'],
+    keepAlive: true,
+    hidden: true,
+  },
 ];
 
 /** Hero copy for an app when nothing more specific is known. */
@@ -143,6 +155,7 @@ export const DEFAULT_HERO: Record<string, { eyebrow: string; line: string; prima
   browser: { eyebrow: 'Web', line: 'Your shortcuts, plus a full browser', primary: 'Open', secondary: 'Shortcuts' },
   moonlight: { eyebrow: 'Game stream', line: 'Stream from your gaming PC', primary: 'Connect', secondary: 'Use HDMI 2' },
   mirror: { eyebrow: 'scrcpy', line: 'Mirror your Android phone', primary: 'Start' },
-  studio: { eyebrow: 'Coming later', line: 'Scenes, playlists and schedules for decor mode', primary: 'Preview' },
+  studio: { eyebrow: 'Decor', line: 'Wallpapers, scenes and rules for when nobody is watching', primary: 'Start decor', secondary: 'Scenes' },
+  teamviewer: { eyebrow: 'Remote support', line: 'TeamViewer for remote administration', primary: 'Open' },
   add: { eyebrow: 'Customise', line: 'Add a web shortcut to Home', primary: 'Add shortcut', secondary: 'Advanced settings' },
 };

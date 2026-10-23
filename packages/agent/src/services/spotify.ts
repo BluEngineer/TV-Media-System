@@ -2,8 +2,10 @@
 // we read playback through the Web API (OAuth PKCE) and control it. A mock mode
 // feeds fake tracks so the viewer can be built without an account.
 
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import path from 'node:path';
 import { emptyNowPlaying, type NowPlaying } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
@@ -53,10 +55,86 @@ export class SpotifyService {
     this.setStatus();
     this.schedule(500);
     this.ctx.config.on('change', () => this.setStatus());
+    // The desktop app is the Connect target (§5.12): keep it running, minimised.
+    setTimeout(() => void this.keepDesktopRunning(), 8000);
+    this.keeper = setInterval(() => void this.keepDesktopRunning(), 120_000);
+    this.devicesTimer = setInterval(() => void this.refreshDevices(), 30_000);
   }
 
   stop(): void {
     if (this.timer) clearTimeout(this.timer);
+    if (this.keeper) clearInterval(this.keeper);
+    if (this.devicesTimer) clearInterval(this.devicesTimer);
+  }
+
+  private keeper: NodeJS.Timeout | null = null;
+  private devicesTimer: NodeJS.Timeout | null = null;
+
+  private processRunning(image: string): Promise<boolean> {
+    return new Promise((resolve) =>
+      execFile('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/NH', '/FO', 'CSV'], { windowsHide: true, timeout: 8000 }, (err, out) =>
+        resolve(!err && out.toLowerCase().includes(image.toLowerCase())),
+      ),
+    );
+  }
+
+  private async keepDesktopRunning(): Promise<void> {
+    if (!this.cfg().keepDesktopRunning || process.platform !== 'win32') return;
+    const app = this.ctx.apps.entry('spotify');
+    const exe = app ? this.ctx.apps.executable(app) : null;
+    if (!exe || exe.startsWith('shell:')) return;
+    if (await this.processRunning('Spotify.exe')) return;
+    log.info('Starting the Spotify desktop app minimised (Connect target)');
+    spawn(exe, ['--minimized'], { detached: true, stdio: 'ignore', cwd: path.dirname(exe) }).unref();
+    // Spotify sometimes shows its window anyway: give focus back to the launcher.
+    setTimeout(() => {
+      if (this.ctx.hub.s.foreground.appId === 'spotify' && this.ctx.hub.s.shell.screen !== 'nowplaying') this.ctx.tv.focusLauncher();
+    }, 6000);
+  }
+
+  /** Whether this PC shows up as a Spotify Connect device (for "Play on this TV"). */
+  private async refreshDevices(): Promise<void> {
+    if (this.ctx.hub.s.integrations.spotify !== 'connected') return;
+    try {
+      const r = await this.api<{ devices: { id: string; name: string }[] }>('GET', '/me/player/devices');
+      const here = (r?.devices ?? []).some((d) => this.isThisDevice(d.name));
+      if (here !== this.ctx.hub.s.integrations.spotifyDeviceHere) {
+        this.ctx.hub.update((s) => {
+          s.integrations.spotifyDeviceHere = here;
+        });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Moves playback to this PC's Spotify app (Connect transfer). */
+  async transferHere(): Promise<void> {
+    const status = this.ctx.hub.s.integrations.spotify;
+    if (status === 'mock') {
+      this.mock.playing = true;
+      await this.pollMock();
+      return;
+    }
+    if (status !== 'connected') throw new Error('Spotify not connected');
+    const r = await this.api<{ devices: { id: string; name: string }[] }>('GET', '/me/player/devices');
+    const dev = (r?.devices ?? []).find((d) => this.isThisDevice(d.name));
+    if (!dev) {
+      await this.keepDesktopRunning();
+      throw new Error('This PC is not visible in Spotify yet; is the Spotify app running and logged in?');
+    }
+    await this.apiJson('PUT', '/me/player', { device_ids: [dev.id], play: true });
+    setTimeout(() => void this.poll().catch(() => undefined), 800);
+  }
+
+  private async apiJson(method: string, pathname: string, body: unknown): Promise<void> {
+    const res = await fetch(`https://api.spotify.com/v1${pathname}`, {
+      method,
+      headers: { Authorization: `Bearer ${await this.accessToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok && res.status !== 204) throw new Error(`Spotify: HTTP ${res.status}`);
   }
 
   private setStatus(): void {

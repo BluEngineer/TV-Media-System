@@ -19,7 +19,13 @@
   const target = $derived(s.panel.input === 'game' ? s.audio.gameAudio : s.audio.output);
   const vol = $derived(s.audio.volumes[target]);
   const tvOn = $derived(s.panel.power !== 'off');
-  const np = $derived(s.player.active ? { title: s.player.title || 'Video', artist: 'Video player', playing: !s.player.paused } : s.nowPlaying.title ? { title: s.nowPlaying.title, artist: s.nowPlaying.artist, playing: s.nowPlaying.playing } : null);
+  const np = $derived(
+    s.player.active
+      ? { title: s.player.title || 'Video', artist: s.player.artist || (s.player.source === 'youtube' ? 'YouTube' : 'Video player'), playing: !s.player.paused, art: s.player.artUrl }
+      : s.nowPlaying.title
+        ? { title: s.nowPlaying.title, artist: s.nowPlaying.artist, playing: s.nowPlaying.playing, art: s.nowPlaying.artUrl }
+        : null,
+  );
 
   async function power(): Promise<void> {
     buzz(15);
@@ -46,7 +52,7 @@
 
   {#if np}
     <div class="np">
-      {#if !s.player.active && s.nowPlaying.artUrl}<img src={s.nowPlaying.artUrl} alt="" />{/if}
+      {#if np.art}<img src={np.art} alt="" />{/if}
       <div class="t">
         <strong>{np.title}</strong>
         <span>{np.artist}</span>

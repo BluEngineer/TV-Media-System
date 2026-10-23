@@ -73,6 +73,20 @@
     </div>
   {/if}
 
+  {#if !guest && s.games.length}
+    <section class="drop">
+      <div class="h-label">Games · Moonlight</div>
+      <div class="grid">
+        {#each s.games as g (g.name)}
+          <button class="app" onclick={() => { buzz(); client.request({ t: 'game.launch', name: g.name }, 25_000).catch((e) => (status = (e as Error).message)); }}>
+            {#if g.art}<img class="gart" src={g.art} alt="" />{:else}<span class="ico" style:background="linear-gradient(150deg, #3d55e0, #121c62)"><Icon name="moonlight" size="1.375rem" /></span>{/if}
+            <span class="nm">{g.name}</span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
   <section class="drop">
     <div class="h-label">Drop to TV</div>
     <input bind:this={fileInput} type="file" accept="image/*,video/*" multiple hidden onchange={sendFiles} />
@@ -116,6 +130,13 @@
     align-items: center;
     justify-content: center;
     color: #fff;
+    flex-shrink: 0;
+  }
+  .gart {
+    width: 4.25rem;
+    height: 2.5rem;
+    object-fit: cover;
+    border-radius: var(--r-2);
     flex-shrink: 0;
   }
   .nm {

@@ -2,7 +2,9 @@
 // service) so it can inject input and move window focus (§4).
 
 import path from 'node:path';
-import { DEFAULT_APPS, DEFAULT_PRESETS, type AppEntry, type Preset } from '@tvos/shared';
+import { DEFAULT_APPS, DEFAULT_PRESETS, defaultDecor, type AppEntry, type DecorConfig, type Preset } from '@tvos/shared';
+import { DecorService } from './services/decor';
+import { GamesService } from './services/games';
 import { DEV, dirs, ensureDirs } from './paths';
 import { createLog, errMsg } from './log';
 import { JsonStore } from './config/store';
@@ -51,7 +53,8 @@ async function main(): Promise<void> {
   const nightStore = new JsonStore<NightConfig>(file('nightlight.json'), defaultNight);
   const devices = new JsonStore<DevicesFile>(file('devices.json'), () => ({ devices: [] }));
   const musicVideos = new JsonStore<MusicVideoCache>(file('music-videos.json'), () => ({}), { mergeDefaults: false });
-  const backups = new Backups([config, appsStore, presetsStore, nightStore, devices, musicVideos] as JsonStore<unknown>[]);
+  const decorStore = new JsonStore<DecorConfig>(file('decor.json'), defaultDecor);
+  const backups = new Backups([config, appsStore, presetsStore, nightStore, devices, musicVideos, decorStore] as JsonStore<unknown>[]);
 
   if (helper.start()) {
     const ok = await helper.waitReady(6000);
@@ -74,7 +77,7 @@ async function main(): Promise<void> {
     s.ui.controllerHints = cfg.ui.controllerHints;
   });
 
-  const ctx = { hub, config, appsStore, presetsStore, nightStore, devices, musicVideos, secrets, backups } as Ctx;
+  const ctx = { hub, config, appsStore, presetsStore, nightStore, devices, musicVideos, decorStore, secrets, backups } as Ctx;
   ctx.auth = new Auth(devices, () => config.get().guests.hours);
   const ws = new WsHub(ctx);
   ctx.shell = ws;
@@ -98,10 +101,13 @@ async function main(): Promise<void> {
   ctx.media = new MediaService(ctx);
   ctx.mpv = new MpvService(ctx);
   ctx.drop = new DropService(ctx);
+  ctx.decor = new DecorService(ctx);
+  ctx.games = new GamesService(ctx);
 
   // HTTP first, so phones and the shell can connect while services warm up.
   const app = await createServer(ctx, ws);
-  const { port, bind } = cfg.network;
+  const { bind } = cfg.network;
+  const port = Number(process.env.TVOS_PORT) || cfg.network.port;
   await app.listen({ port, host: bind });
   log.info(`Listening on http://${bind}:${port}  (TV: /tv/  phone: /  settings: /admin/)`);
 
@@ -131,6 +137,8 @@ async function main(): Promise<void> {
   await step('twitch', () => ctx.twitch.start());
   await step('media', () => ctx.media.start());
   await step('drop', () => ctx.drop.start());
+  await step('decor', () => ctx.decor.start());
+  await step('games', () => ctx.games.start());
   await step('health', () => ctx.health.start());
   backups.ensureDaily();
 
@@ -150,7 +158,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     log.info('Shutting down', { signal });
     resetGamma();
-    for (const s of [ctx.panel, ctx.audio, ctx.night, ctx.foreground, ctx.controller, ctx.scheduler, ctx.weather, ctx.spotify, ctx.stremio, ctx.twitch, ctx.health, ctx.apps]) {
+    for (const s of [ctx.panel, ctx.audio, ctx.night, ctx.foreground, ctx.controller, ctx.scheduler, ctx.weather, ctx.spotify, ctx.stremio, ctx.twitch, ctx.health, ctx.apps, ctx.decor, ctx.games]) {
       try {
         s.stop();
       } catch {

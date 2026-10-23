@@ -66,6 +66,47 @@
     if ($st?.ui.accent) applyAccent($st.ui.accent);
   });
 
+  // ── PC asleep / unreachable: remember the wake relay, offer it when the PC is gone.
+  let wakeUrl = $state(localStorage.getItem('tvos.wakeUrl') ?? '');
+  let waking = $state(false);
+  let wakeNote = $state<string | null>(null);
+  let lostAt = $state<number | null>(null);
+  let tick = $state(Date.now());
+  const unreachableFor = $derived(lostAt ? tick - lostAt : 0);
+
+  $effect(() => {
+    const url = $st?.system.wake.url;
+    if (url !== undefined) {
+      wakeUrl = url;
+      if (url) localStorage.setItem('tvos.wakeUrl', url);
+      else localStorage.removeItem('tvos.wakeUrl');
+    }
+  });
+
+  $effect(() => {
+    if ($status === 'open') lostAt = null;
+    else if (!lostAt) lostAt = Date.now();
+  });
+
+  $effect(() => {
+    const t = setInterval(() => (tick = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+
+  async function wake(): Promise<void> {
+    waking = true;
+    wakeNote = null;
+    try {
+      // The relay (e.g. on the NAS) sends the Wake-on-LAN packet; no-cors because it's another host.
+      await fetch(wakeUrl, { mode: 'no-cors', cache: 'no-store' });
+      wakeNote = `Wake request sent at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Waiting for the PC…`;
+    } catch {
+      wakeNote = 'Could not reach the wake relay.';
+    } finally {
+      setTimeout(() => (waking = false), 8000);
+    }
+  }
+
   $effect(() => {
     if ($status === 'unpaired') {
       localStorage.removeItem('tvos.token');
@@ -101,13 +142,27 @@
 
 {#if needsPair}
   <Pairing initialCode={pairCode} guest={pairGuest} onpaired={paired} />
-{:else if !$st}
+{:else if !$st || ($status !== 'open' && unreachableFor > 4000)}
   <div class="loading">
     <div class="bar"></div>
-    <p>{$status === 'closed' ? 'Can’t reach the TV. Retrying…' : 'Connecting…'}</p>
+    {#if unreachableFor > 4000}
+      <h1>Can’t reach the TV PC</h1>
+      <p>
+        {wakeUrl
+          ? 'It may be asleep (“PC when TV is off: Sleep”). Wake it, then this page reconnects by itself. The panel’s own remote always works.'
+          : 'Is the PC on and on the same Wi-Fi (or Tailscale)? Retrying…'}
+      </p>
+      <div class="acts">
+        {#if wakeUrl}<button class="pbtn primary" disabled={waking} onclick={wake}>{waking ? 'Waking…' : 'Wake the PC'}</button>{/if}
+        <button class="pbtn" onclick={() => location.reload()}>Retry</button>
+      </div>
+      {#if wakeNote}<p class="small">{wakeNote}</p>{/if}
+    {:else}
+      <p>Connecting…</p>
+    {/if}
   </div>
 {:else}
-  {@const s = $st}
+  {@const s = $st!}
   <div class="app">
     <header>
       <div class="who">
@@ -127,7 +182,7 @@
       {:else if route === 'touch'}
         <Touch {client} />
       {:else if route === 'quick' && !guest}
-        <QuickPanel {s} {client} size="phone" onsettings={() => nav('more')} />
+        <QuickPanel {s} {client} size="phone" onsettings={() => nav('more')} onadvanced={() => window.open('/admin/', '_blank', 'noopener')} />
       {:else if route === 'apps'}
         <Apps {s} {client} {guest} />
       {:else}
@@ -267,5 +322,19 @@
   .loading p {
     margin: 0;
     color: var(--text-3);
+    line-height: 1.5;
+  }
+  .loading h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .loading .acts {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .loading .small {
+    font-size: 0.8125rem;
   }
 </style>

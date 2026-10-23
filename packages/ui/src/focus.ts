@@ -13,6 +13,8 @@ export interface FocusOptions {
   group?: string;
   disabled?: boolean;
   autofocus?: boolean;
+  /** Entering this group from another one (with nothing remembered) lands here, not on the nearest element. */
+  preferred?: boolean;
   onSelect?: () => void;
   onFocus?: () => void;
   onBlur?: () => void;
@@ -161,9 +163,20 @@ class FocusManager {
     const curGroup = this.items.get(cur)?.group;
     if (bestGroup && bestGroup !== curGroup) {
       const remembered = this.lastInGroup.get(bestGroup);
-      if (remembered && remembered !== best && this.candidates().includes(remembered)) {
+      const candidates = this.candidates();
+      if (remembered && remembered !== best && candidates.includes(remembered)) {
         this.focus(remembered);
         return true;
+      }
+      if (!remembered) {
+        const preferred = candidates.find((el) => {
+          const o = this.items.get(el);
+          return o?.group === bestGroup && o.preferred;
+        });
+        if (preferred) {
+          this.focus(preferred);
+          return true;
+        }
       }
     }
     this.focus(best);

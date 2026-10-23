@@ -3,7 +3,7 @@
   import { fade, fly } from 'svelte/transition';
   import type { ShellCommand } from '@tvos/shared';
   import { applyAccent, createClient, focus, focusLayer, QuickPanel, releaseLayer } from '@tvos/ui';
-  import { bridge, openWindow } from './lib/bridge';
+  import { bridge, openAdmin, openWindow } from './lib/bridge';
   import { installInput, screenHandlers, type Action } from './lib/nav';
   import Home from './screens/Home.svelte';
   import NowPlaying from './screens/NowPlaying.svelte';
@@ -12,6 +12,7 @@
   import Settings from './screens/Settings.svelte';
   import AddShortcut from './screens/AddShortcut.svelte';
   import PhotoView from './screens/PhotoView.svelte';
+  import Ambient from './screens/Ambient.svelte';
   import PairOverlay from './overlays/PairOverlay.svelte';
   import VirtualPanel from './overlays/VirtualPanel.svelte';
   import Splash from './overlays/Splash.svelte';
@@ -27,7 +28,7 @@
 
   const client = createClient({
     as: bridge ? undefined : 'shell',
-    tokenProvider: bridge ? async () => (await bridge.info()).token : undefined,
+    tokenProvider: bridge ? async () => (await bridge!.info()).token : undefined,
   });
   const st = client.state;
   const status = client.status;
@@ -104,10 +105,27 @@
     queueMicrotask(() => focus.focusById('app:' + ($st?.apps[0]?.id ?? 'stremio')));
   }
 
-  function dispatch(a: Action): void {
+  let lastActivityReport = 0;
+
+  /** Tells the agent someone is using the TV (resets the ambient idle timer); throttled. */
+  function reportActivity(): void {
     lastActivity = Date.now();
+    if (lastActivity - lastActivityReport > 5000) {
+      lastActivityReport = lastActivity;
+      client.send({ t: 'shell.activity' });
+    }
+  }
+
+  function dispatch(a: Action): void {
+    reportActivity();
     if (idle) {
       if (a === 'ok' || a === 'home') client.send({ t: 'power', on: true });
+      return;
+    }
+    if ($st?.decor.active) {
+      // Ambient mode: left/right skip, anything else returns (handled by the Ambient screen).
+      if (a === 'home') client.send({ t: 'home' });
+      else screenHandlers(a);
       return;
     }
     if (a === 'home') {
@@ -187,6 +205,19 @@
       case 'notice':
         notify(cmd.text);
         break;
+      case 'ambient':
+        if (cmd.on) {
+          if (quickOpen) closeQuick();
+          pair = null;
+          stack = [{ name: 'home' }];
+        }
+        break;
+      case 'youtube':
+        bridge?.youtube(cmd.action, cmd.value);
+        break;
+      case 'capture':
+        void bridge?.capture();
+        break;
       case 'reload':
         location.reload();
         break;
@@ -195,7 +226,7 @@
 
   // Tell the agent which screen is up (it uses this for Spotify auto-open and polling rates).
   $effect(() => {
-    const screen = quickOpen ? 'quick' : current.name === 'home' ? (tab === 'home' ? 'home' : `home:${tab}`) : current.name;
+    const screen = $st?.decor.active ? 'ambient' : quickOpen ? 'quick' : current.name === 'home' ? (tab === 'home' ? 'home' : `home:${tab}`) : current.name;
     if ($status === 'open') client.send({ t: 'shell.screen', screen });
   });
 
@@ -213,7 +244,7 @@
     const stopInput = installInput({
       dispatch,
       agentHandlesHome: () => !!$st?.controller.globalHome,
-      onActivity: () => (lastActivity = Date.now()),
+      onActivity: reportActivity,
     });
     const offShell = client.onShell(onShell);
     const onMouse = () => {
@@ -230,6 +261,7 @@
         shellInfo = { hwnd: info.hwnd, pid: info.pid, version: info.version };
         if (info.token) client.setToken(info.token);
         bridge.onChild((id) => client.send({ t: 'shell.screen', screen: current.name, childWindow: id }));
+        bridge.onMedia((m) => client.send({ t: 'shell.media', media: m ? { source: 'youtube', ...m } : null }));
       }
       if (alive) await client.start();
     })();
@@ -286,8 +318,16 @@
             closeQuick();
             go({ name: 'settings' });
           }}
+          onadvanced={() => {
+            closeQuick();
+            openAdmin();
+          }}
         />
       </aside>
+    {/if}
+
+    {#if s.decor.active}
+      <Ambient {s} {client} />
     {/if}
 
     {#if pair}

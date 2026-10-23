@@ -39,10 +39,54 @@ export class AppService {
     if (this.timer) clearInterval(this.timer);
   }
 
+  /** First run: all defaults. Later: defaults added in an update appear once; ones the owner removed stay removed. */
   private ensureDefaults(): void {
     const list = this.ctx.appsStore.get();
-    const missing = DEFAULT_APPS.filter((d) => !list.some((a) => a.id === d.id));
-    if (missing.length && list.length === 0) this.ctx.appsStore.set(DEFAULT_APPS.map((a, i) => ({ ...a, order: i })));
+    const seen = new Set(this.ctx.config.get().seenDefaultApps);
+    if (list.length === 0) this.ctx.appsStore.set(DEFAULT_APPS.map((a, i) => ({ ...a, order: i })));
+    else {
+      const add = DEFAULT_APPS.filter((d) => !seen.has(d.id) && !list.some((a) => a.id === d.id));
+      if (add.length) this.ctx.appsStore.set([...list, ...add.map((a, i) => ({ ...a, order: list.length + i }))]);
+    }
+    const ids = DEFAULT_APPS.map((d) => d.id);
+    if (ids.some((id) => !seen.has(id))) {
+      this.ctx.config.update((c) => {
+        c.seenDefaultApps = [...new Set([...c.seenDefaultApps, ...ids])];
+      });
+    }
+  }
+
+  /** Closes an app's window (tile options menu). */
+  close(id: string): void {
+    const app = this.entry(id);
+    if (!app) throw new Error(`Unknown app ${id}`);
+    if (app.type === 'internal' || app.type === 'web' || app.type === 'url') {
+      this.ctx.shell.send({ cmd: 'closeWindows', keep: [] });
+      return;
+    }
+    const w = findWindow({ exeNames: app.processNames });
+    if (!w) throw new Error(`${app.name} is not running`);
+    closeWindow(w.hwnd);
+  }
+
+  /** Hide a tile or move it one place (tile options menu on the TV). */
+  edit(id: string, change: { hidden?: boolean; move?: -1 | 1 }): void {
+    this.ctx.appsStore.update((list) => {
+      list.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+      const visible = list.filter((a) => !a.hidden);
+      const i = list.findIndex((a) => a.id === id);
+      if (i < 0) throw new Error(`Unknown app ${id}`);
+      if (change.hidden !== undefined) list[i].hidden = change.hidden;
+      if (change.move) {
+        const vi = visible.findIndex((a) => a.id === id);
+        const other = visible[vi + change.move];
+        if (other) {
+          const j = list.findIndex((a) => a.id === other.id);
+          [list[i], list[j]] = [list[j], list[i]];
+        }
+      }
+      list.forEach((a, k) => (a.order = k));
+    });
   }
 
   entries(): AppEntry[] {
@@ -121,6 +165,7 @@ export class AppService {
     const app = this.entry(id);
     if (!app) throw new Error(`Unknown app ${id}`);
     log.info('Launch', { id, action });
+    if (app.command !== 'decor') await this.ctx.decor.stopDecor();
     const shell = this.ctx.shell;
 
     switch (app.type) {
@@ -176,7 +221,8 @@ export class AppService {
         shell.send({ cmd: 'screen', screen: 'photos', params: { slideshow: action === 'secondary' } });
         break;
       case 'decor':
-        shell.send({ cmd: 'screen', screen: 'decor' });
+        if (action === 'secondary') shell.send({ cmd: 'screen', screen: 'decor' });
+        else await this.ctx.decor.startDecor('manual');
         break;
       default:
         shell.send({ cmd: 'screen', screen: app.command ?? 'home' });

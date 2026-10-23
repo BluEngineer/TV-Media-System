@@ -4,6 +4,7 @@
 
 import { execFile } from 'node:child_process';
 import type { Ctx } from '../ctx';
+import { YTDLP_FORMAT, YTDLP_FORMAT_V1 } from '../config/schema';
 import { createLog, errMsg } from '../log';
 import { findTool } from '../win/tools';
 
@@ -30,6 +31,11 @@ export class MusicVideoService {
   constructor(private ctx: Ctx) {}
 
   start(): void {
+    if (this.ctx.config.get().integrations.ytdlp.format === YTDLP_FORMAT_V1) {
+      this.ctx.config.update((c) => {
+        c.integrations.ytdlp.format = YTDLP_FORMAT;
+      });
+    }
     this.ctx.hub.update((s) => {
       s.nowPlaying.musicVideo.enabled = this.ctx.config.get().ui.musicVideoDefault;
       s.integrations.ytdlp = this.exe() ? 'ok' : 'missing';

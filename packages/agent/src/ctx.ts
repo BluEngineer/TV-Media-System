@@ -1,7 +1,9 @@
 // Service container. main.ts fills it in; services only reach for each other
 // at runtime (never in constructors), which keeps import cycles harmless.
 
-import type { AppEntry, Preset, ShellCommand } from '@tvos/shared';
+import type { AppEntry, DecorConfig, Preset, ShellCommand } from '@tvos/shared';
+import type { DecorService } from './services/decor';
+import type { GamesService } from './services/games';
 import type { StateHub } from './hub';
 import type { JsonStore } from './config/store';
 import type { Config, DevicesFile, MusicVideoCache, NightConfig } from './config/schema';
@@ -44,6 +46,7 @@ export interface Ctx {
   nightStore: JsonStore<NightConfig>;
   devices: JsonStore<DevicesFile>;
   musicVideos: JsonStore<MusicVideoCache>;
+  decorStore: JsonStore<DecorConfig>;
   secrets: SecretStore;
   backups: Backups;
   auth: Auth;
@@ -68,4 +71,6 @@ export interface Ctx {
   drop: DropService;
   health: HealthService;
   system: SystemService;
+  decor: DecorService;
+  games: GamesService;
 }

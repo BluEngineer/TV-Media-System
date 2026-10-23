@@ -14,9 +14,11 @@
     client: AgentClient;
     size?: 'tv' | 'phone';
     onsettings?: () => void;
+    /** Slightly hidden entry to Advanced Settings (a dim link in the footer). */
+    onadvanced?: () => void;
   }
 
-  let { s, client, size = 'tv', onsettings }: Props = $props();
+  let { s, client, size = 'tv', onsettings, onadvanced }: Props = $props();
   const tv = $derived(size === 'tv');
 
   let error = $state<string | null>(null);
@@ -250,6 +252,9 @@
       {/if}
       {#if onsettings}
         <button class="ghost" tabindex={tv ? -1 : 0} use:focusable={{ enabled: tv, group: 'qp-footer', onSelect: onsettings }} onclick={onsettings}>Settings</button>
+      {/if}
+      {#if onadvanced}
+        <button class="ghost faint" tabindex={tv ? -1 : 0} use:focusable={{ enabled: tv, group: 'qp-footer', onSelect: onadvanced }} onclick={onadvanced}>Advanced</button>
       {/if}
       <button
         class="off"
@@ -520,6 +525,12 @@
   }
   .ghost.on {
     color: var(--night-2);
+  }
+  .ghost.faint {
+    color: rgba(236, 238, 242, 0.32);
+  }
+  .ghost.faint:global(.focused) {
+    color: var(--text-2);
   }
   .sleep {
     display: flex;

@@ -41,10 +41,30 @@ export type ClientMessage =
   | { t: 'theme.accent'; color: string; id?: number }
   | { t: 'open.url'; url: string; id?: number }
   | { t: 'youtube.queue'; url: string; id?: number }
+  | { t: 'app.close'; appId: string; id?: number }
+  | { t: 'app.edit'; appId: string; hidden?: boolean; move?: -1 | 1; id?: number }
+  | { t: 'decor.start'; sceneId?: string; id?: number }
+  | { t: 'decor.stop'; id?: number }
+  | { t: 'decor.next'; id?: number }
+  | { t: 'spotify.transfer'; id?: number }
+  | { t: 'game.launch'; name: string; id?: number }
   | { t: 'shell.hello'; hwnd: number | null; pid: number | null; version: string; id?: number }
   | { t: 'shell.screen'; screen: string; childWindow?: string | null }
   | { t: 'shell.heartbeat' }
+  | { t: 'shell.activity' }
+  | { t: 'shell.media'; media: ShellMedia | null }
   | { t: 'ping'; id?: number };
+
+/** What's playing in a shell child window (YouTube TV), read from its page. */
+export interface ShellMedia {
+  source: 'youtube';
+  title: string;
+  artist: string;
+  artUrl: string | null;
+  positionSec: number;
+  durationSec: number;
+  paused: boolean;
+}
 
 export type ShellCommand =
   | { cmd: 'nav'; action: NavAction }
@@ -56,6 +76,9 @@ export type ShellCommand =
   | { cmd: 'showPhoto'; url: string; title?: string }
   | { cmd: 'idle'; on: boolean }
   | { cmd: 'notice'; text: string }
+  | { cmd: 'ambient'; on: boolean }
+  | { cmd: 'capture' }
+  | { cmd: 'youtube'; action: 'toggle' | 'play' | 'pause' | 'seek' | 'forward' | 'back'; value?: number }
   | { cmd: 'reload' };
 
 export type ServerMessage =
@@ -90,4 +113,6 @@ export const SHELL_ONLY: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage
   'shell.hello',
   'shell.screen',
   'shell.heartbeat',
+  'shell.activity',
+  'shell.media',
 ]);

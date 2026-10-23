@@ -17,6 +17,12 @@ export interface Bridge {
   focusSelf(): void;
   reload(): void;
   onChild(cb: (id: string | null) => void): void;
+  /** Saves a screenshot of the launcher window to <data>/captures/tv.jpg. */
+  capture(): Promise<boolean>;
+  /** Controls the YouTube TV window's video element. */
+  youtube(action: string, value?: number): void;
+  /** What's playing in the YouTube TV window (null when nothing). */
+  onMedia(cb: (media: { title: string; artist: string; artUrl: string | null; positionSec: number; durationSec: number; paused: boolean } | null) => void): void;
 }
 
 export const bridge: Bridge | null = (window as unknown as { tvos?: Bridge }).tvos ?? null;

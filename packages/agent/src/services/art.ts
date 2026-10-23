@@ -200,6 +200,24 @@ export class ArtService {
     return this.process(appId, kind, await this.download(url), url);
   }
 
+  private gameArtCache = new Map<string, string | null>();
+
+  /** Landscape grid art for a Moonlight game row card (SteamGridDB), cached. */
+  async gameArt(name: string): Promise<string | null> {
+    if (this.gameArtCache.has(name)) return this.gameArtCache.get(name)!;
+    let url: string | null = null;
+    if (this.key() && !/^(desktop|steam big picture)$/i.test(name)) {
+      const games = await this.search(name);
+      if (games[0]) {
+        const grids = await this.assets(games[0].id, 'grid');
+        const wide = grids.find((g) => g.width > g.height) ?? grids[0];
+        if (wide) url = await this.cacheRemote(wide.url, 'games', 640);
+      }
+    }
+    this.gameArtCache.set(name, url);
+    return url;
+  }
+
   /** On first run with a key: fetch a hero for every app that has an artQuery and no hero yet. */
   private async autoFetch(): Promise<void> {
     const apps = this.ctx.apps.entries();

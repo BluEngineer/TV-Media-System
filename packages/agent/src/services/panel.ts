@@ -118,6 +118,10 @@ export class PanelService {
       s.panel.fallback = false;
     });
     await this.readBack();
+    // The app controls the input (§5.7): keep the panel's auto source switching off.
+    if (this.ctx.config.get().mdc.forceAutoSourceOff) {
+      await client.set(CMD.AUTO_SOURCE, [0], { subcmd: 0x81 }).catch((e) => log.debug('Auto source switch off not accepted', { error: errMsg(e) }));
+    }
     // Re-assert the colour state we want (night light may have changed while offline).
     await this.applyColor().catch(() => undefined);
     const pollMs = Math.max(3, this.ctx.config.get().mdc.pollSec) * 1000;

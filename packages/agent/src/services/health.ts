@@ -1,8 +1,10 @@
 // Health checks and the alerts list (§5.17). Alerts never pop up on the TV; they
 // live in the phone app and Advanced Settings. (Push delivery comes later.)
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import dns from 'node:dns/promises';
+import { win } from '../win/ffi';
 import type { AlertItem } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { CMD } from '@tvos/mdc';
@@ -19,10 +21,43 @@ export class HealthService {
   start(): void {
     this.timer = setInterval(() => void this.check(), 60_000);
     setTimeout(() => void this.check(), 15_000);
+    this.hungTimer = setInterval(() => this.checkHung(), 10_000);
+  }
+
+  private hungTimer: NodeJS.Timeout | null = null;
+  private hungSince = new Map<number, number>();
+
+  /** Optional (§5.17): restart the app in front when its window stops responding. */
+  private checkHung(): void {
+    const w = win();
+    const fg = this.ctx.foreground.current;
+    if (!w || !fg || this.ctx.foreground.isLauncher(fg)) {
+      this.hungSince.clear();
+      return;
+    }
+    if (!w.IsHungAppWindow(fg.hwnd)) {
+      this.hungSince.delete(fg.hwnd);
+      return;
+    }
+    const since = this.hungSince.get(fg.hwnd) ?? Date.now();
+    this.hungSince.set(fg.hwnd, since);
+    const cfg = this.ctx.config.get().watchdog;
+    const secs = (Date.now() - since) / 1000;
+    const appId = this.ctx.apps.appIdForExe(fg.exeName);
+    if (secs >= cfg.hungSeconds) {
+      this.raise(`hung:${fg.exeName}`, 'warn', 'watchdog', `${fg.title || fg.exeName} stopped responding${cfg.restartHungApps ? '; restarted it' : ''}`);
+      if (cfg.restartHungApps && fg.pid) {
+        this.hungSince.delete(fg.hwnd);
+        spawn('taskkill', ['/PID', String(fg.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        if (appId) setTimeout(() => void this.ctx.apps.launch(appId).catch(() => undefined), 3000);
+        else this.ctx.tv.home();
+      }
+    }
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.hungTimer) clearInterval(this.hungTimer);
   }
 
   raise(key: string, level: AlertItem['level'], source: string, message: string): void {
