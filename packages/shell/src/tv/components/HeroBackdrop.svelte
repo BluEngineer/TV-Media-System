@@ -3,6 +3,7 @@
   // the text side, bottom fade into the rows) plus a radial colour wash from the
   // art's extracted colours. Crossfades ~360 ms when focus moves. No CSS blur:
   // the soft layer is a pre-blurred image made by the agent.
+  import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
 
   interface HeroVideo {
@@ -31,12 +32,34 @@
     wash: string;
   }
 
-  function startVideo(v: HeroVideo, el: HTMLVideoElement): void {
+  let root = $state<HTMLDivElement>();
+
+  /**
+   * Keeps the hero's video on the song (looser than Now Playing: a seek only when over 1 s off).
+   * It follows Spotify's pause and seeks, and hides itself where the clip has no frame, so the
+   * cover shows instead of a finished clip's last frame.
+   */
+  function syncVideo(v: HeroVideo, el: HTMLVideoElement): void {
     const at = videoAt?.(v.offsetMs);
-    if (!at || at.t < 0 || at.t >= el.duration) return; // no frame for this moment: the art stays
-    el.currentTime = at.t;
-    if (at.playing) void el.play().catch(() => undefined);
+    if (!at || el.readyState < 1 || el.seeking) return;
+    const inRange = at.t >= 0 && at.t < el.duration - 0.2;
+    el.classList.toggle('out', !inRange);
+    if (!inRange || !at.playing) {
+      if (!el.paused) el.pause();
+      return;
+    }
+    if (Math.abs(el.currentTime - at.t) > 1) el.currentTime = at.t + 0.15;
+    if (el.paused) void el.play().catch(() => undefined);
   }
+
+  onMount(() => {
+    const t = setInterval(() => {
+      const v = layers.at(-1)?.video;
+      const el = v ? [...(root?.querySelectorAll<HTMLVideoElement>('video.vid') ?? [])].at(-1) : undefined;
+      if (v && el) syncVideo(v, el);
+    }, 500);
+    return () => clearInterval(t);
+  });
 
   let layers = $state<Layer[]>([]);
   let seq = 0;
@@ -102,10 +125,21 @@
   });
 </script>
 
-<div class="backdrop" aria-hidden="true">
+<div class="backdrop" aria-hidden="true" bind:this={root}>
   {#each layers as l (l.id)}
     <div class="layer" in:fade={{ duration: 360 }} out:fade={{ duration: 420 }}>
-      {#if l.art}<img class="art" src={l.art} alt="" />{/if}
+      {#if l.art}
+        <img
+          class="art"
+          src={l.art}
+          alt=""
+          onerror={(e) => {
+            // YouTube has no 1280×720 thumbnail for some videos: fall back to the standard one.
+            const img = e.currentTarget as HTMLImageElement;
+            if (img.src.includes('/maxresdefault.jpg')) img.src = img.src.replace('/maxresdefault.jpg', '/hqdefault.jpg');
+          }}
+        />
+      {/if}
       {#if l.video}
         {@const v = l.video}
         <!-- svelte-ignore a11y_media_has_caption -->
@@ -114,7 +148,7 @@
           src={v.url}
           muted
           playsinline
-          onloadedmetadata={(e) => startVideo(v, e.currentTarget as HTMLVideoElement)}
+          onloadedmetadata={(e) => syncVideo(v, e.currentTarget as HTMLVideoElement)}
           onplaying={(e) => (e.currentTarget as HTMLElement).classList.add('on')}
         ></video>
       {/if}
@@ -152,6 +186,9 @@
   }
   .vid:global(.on) {
     opacity: 1;
+  }
+  .vid:global(.out) {
+    opacity: 0;
   }
   .wash {
     position: absolute;

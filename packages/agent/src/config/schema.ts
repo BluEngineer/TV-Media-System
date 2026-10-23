@@ -65,6 +65,8 @@ export interface Config {
     musicVideoDim: number;
     /** Album cover size on Now Playing while a music video plays. */
     musicVideoArt: 'large' | 'medium' | 'small' | 'hidden';
+    /** Full video mode on Now Playing (toggled on the TV). */
+    musicVideoFull: boolean;
     controllerHints: boolean;
     pip: { corner: Corner; size: PipSize };
   };
@@ -87,7 +89,8 @@ export interface Config {
     stremio: { mock: boolean; email: string };
     twitch: { clientId: string; mock: boolean };
     youtube: { url: string; userAgent: string };
-    ytdlp: { path: string; autoUpdate: boolean; format: string; lastUpdate: number | null };
+    /** cacheGb: size cap of the downloaded music-video clips. */
+    ytdlp: { path: string; autoUpdate: boolean; format: string; lastUpdate: number | null; cacheGb: number };
     mpv: { path: string; args: string[] };
     ffmpeg: { path: string };
   };
@@ -103,9 +106,10 @@ export const TV_USER_AGENT =
 
 /** Music video stream: never AV1 (no hardware decode on UHD 630) and a direct HTTPS file, because the
  *  shell's <video> can't play YouTube's HLS playlists. Falls back to any non-AV1 stream. */
-export const YTDLP_FORMAT = 'bestvideo[vcodec!^=av01][height<=2160][protocol=https]/bestvideo[vcodec!^=av01][height<=2160]';
-/** Earlier default, upgraded in place when found in a saved config. */
-export const YTDLP_FORMAT_V1 = 'bestvideo[vcodec!^=av01][height<=2160]';
+/** Up to 1080p is plenty for a dimmed background (owner's call) and downloads ~8x smaller than 4K. */
+export const YTDLP_FORMAT = 'bestvideo[vcodec!^=av01][height<=1080][protocol=https]/bestvideo[vcodec!^=av01][height<=1080]';
+/** Earlier defaults, upgraded in place when found in a saved config. */
+export const YTDLP_FORMATS_OLD = ['bestvideo[vcodec!^=av01][height<=2160]', 'bestvideo[vcodec!^=av01][height<=2160][protocol=https]/bestvideo[vcodec!^=av01][height<=2160]'];
 
 export function defaultConfig(): Config {
   return {
@@ -148,7 +152,7 @@ export function defaultConfig(): Config {
     watchdog: { restartHungApps: false, hungSeconds: 45 },
     seenDefaultApps: [],
     schedules: [],
-    ui: { nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', controllerHints: false, pip: { corner: 'br', size: 'small' } },
+    ui: { nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', musicVideoFull: false, controllerHints: false, pip: { corner: 'br', size: 'small' } },
     controller: { globalHome: true, xinput: true, hid: true, agentNav: false, repeatDelayMs: 380, repeatRateMs: 110 },
     pointer: { speed: 1.6 },
     network: { port: 8420, bind: '0.0.0.0', publicUrl: '', tailscaleUrl: '' },
@@ -160,7 +164,7 @@ export function defaultConfig(): Config {
       stremio: { mock: DEV, email: '' },
       twitch: { clientId: '', mock: DEV },
       youtube: { url: 'https://www.youtube.com/tv', userAgent: TV_USER_AGENT },
-      ytdlp: { path: '', autoUpdate: true, format: YTDLP_FORMAT, lastUpdate: null },
+      ytdlp: { path: '', autoUpdate: true, format: YTDLP_FORMAT, lastUpdate: null, cacheGb: 6 },
       mpv: { path: '', args: [] },
       ffmpeg: { path: '' },
     },

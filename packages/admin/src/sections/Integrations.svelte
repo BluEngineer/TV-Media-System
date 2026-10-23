@@ -182,7 +182,10 @@
       <input id="yd-path" class="w-l mono" bind:value={config.integrations.ytdlp.path} placeholder="auto-detected" />
       <label for="yd-fmt">Format</label>
       <input id="yd-fmt" class="w-l mono" bind:value={config.integrations.ytdlp.format} />
-      <p class="hint">Default: highest quality up to 2160p, never AV1 (no hardware decode on UHD 630). Video only; it plays muted.</p>      <span class="k">Updates</span>
+      <p class="hint">Default: best quality up to 1080p, never AV1 (no hardware decode on UHD 630). Video only; it plays muted.</p>
+      <label for="yd-cache">Clip cache</label>
+      <div class="row"><input id="yd-cache" type="number" min="1" max="100" class="w-s" bind:value={config.integrations.ytdlp.cacheGb} /> <span class="muted">GB · clips are downloaded and played from this PC; the oldest go first</span></div>
+      <span class="k">Updates</span>
       <label class="row"><input type="checkbox" bind:checked={config.integrations.ytdlp.autoUpdate} /> Keep yt-dlp updated (winget copies update with <span class="mono">winget upgrade yt-dlp.yt-dlp</span>)</label>
     </div>
   </div>

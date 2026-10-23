@@ -34,13 +34,16 @@ export type ClientMessage =
   | { t: 'night.set'; warmth?: number; enabled?: boolean; id?: number }
   | { t: 'sleep.start'; minutes: number; id?: number }
   | { t: 'sleep.cancel'; id?: number }
-  | { t: 'media.control'; action: 'playpause' | 'next' | 'prev' | 'seek' | 'stop'; positionMs?: number; id?: number }
+  /** target: the Spotify screens say 'spotify'; without it the screen in front, then what's playing, decides. */
+  | { t: 'media.control'; action: 'playpause' | 'next' | 'prev' | 'seek' | 'stop'; positionMs?: number; target?: 'spotify' | 'player'; id?: number }
   | { t: 'nowplaying.musicVideo'; enabled: boolean; id?: number }
   | { t: 'nowplaying.videoOverride'; url: string; id?: number }
   /** Shifts the music video against the song (positive = video later); remembered per track. */
   | { t: 'nowplaying.videoOffset'; deltaMs: number; id?: number }
   /** The TV couldn't play the stream: fetch a fresh link, avoiding `itag` when it was a format (code 3/4) error. */
   | { t: 'nowplaying.videoRetry'; itag?: string | null; code?: number; id?: number }
+  /** Full video mode on Now Playing; saved. */
+  | { t: 'nowplaying.fullVideo'; enabled: boolean; id?: number }
   /** Live preview of the music video look while it is tuned in Advanced Settings (Save keeps it). */
   | { t: 'nowplaying.videoLook'; dim?: number; art?: MusicVideoArt; id?: number }
   | { t: 'player.command'; command: 'pause' | 'play' | 'toggle' | 'seek' | 'stop' | 'sub' | 'audio' | 'next' | 'prev'; value?: number; id?: number }

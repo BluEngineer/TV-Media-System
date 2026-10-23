@@ -152,14 +152,14 @@
         aria-label="Seek"
         onclick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          act({ t: 'media.control', action: 'seek', positionMs: Math.round(((e.clientX - r.left) / r.width) * np.durationMs) });
+          act({ t: 'media.control', action: 'seek', target: 'spotify', positionMs: Math.round(((e.clientX - r.left) / r.width) * np.durationMs) });
         }}><div style:width="{np.durationMs ? (pos / np.durationMs) * 100 : 0}%"></div></button
       >
       <div class="times muted num"><span>{formatClock(pos)}</span><span>{formatClock(np.durationMs)}</span></div>
       <div class="ctrls">
-        <button class="pbtn" aria-label="Previous" onclick={() => act({ t: 'media.control', action: 'prev' })}><Icon name="prev" size="1.125rem" /></button>
-        <button class="pbtn primary" onclick={() => act({ t: 'media.control', action: 'playpause' })}>{np.playing ? 'Pause' : 'Play'}</button>
-        <button class="pbtn" aria-label="Next" onclick={() => act({ t: 'media.control', action: 'next' })}><Icon name="next" size="1.125rem" /></button>
+        <button class="pbtn" aria-label="Previous" onclick={() => act({ t: 'media.control', action: 'prev', target: 'spotify' })}><Icon name="prev" size="1.125rem" /></button>
+        <button class="pbtn primary" onclick={() => act({ t: 'media.control', action: 'playpause', target: 'spotify' })}>{np.playing ? 'Pause' : 'Play'}</button>
+        <button class="pbtn" aria-label="Next" onclick={() => act({ t: 'media.control', action: 'next', target: 'spotify' })}><Icon name="next" size="1.125rem" /></button>
       </div>
       {#if !np.onThisDevice && !guest}
         <button class="pbtn" onclick={() => act({ t: 'spotify.transfer' })}>Play on the TV{np.device ? ` (now on ${np.device})` : ''}</button>

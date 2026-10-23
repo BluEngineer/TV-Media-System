@@ -177,6 +177,8 @@ export interface UiState {
   musicVideoDim: number;
   /** Album cover size on Now Playing while a music video plays. */
   musicVideoArt: MusicVideoArt;
+  /** Full video: while the controls are hidden, Now Playing shows only the video (no text, cover or dimming). */
+  musicVideoFull: boolean;
   controllerHints: boolean;
 }
 
@@ -399,7 +401,7 @@ export function initialState(): TvState {
       notice: null,
       wake: { url: '', mac: null },
     },
-    ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', controllerHints: false },
+    ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', musicVideoFull: false, controllerHints: false },
     shell: { connected: false, screen: 'home', lastSeen: null, childWindow: null },
     controller: { globalHome: false, connected: [] },
     apps: [],

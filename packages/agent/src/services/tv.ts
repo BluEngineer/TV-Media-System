@@ -51,6 +51,14 @@ export class TvService {
     if (target && win()?.IsWindow(target)) focusWindow(target);
   }
 
+  /** YouTube keeps playing in its window behind the launcher; starting other media (not games) pauses it. */
+  pauseYouTube(why: string): void {
+    const p = this.ctx.hub.s.player;
+    if (!p.active || p.source !== 'youtube' || p.paused) return;
+    log.info('Pausing YouTube', { why });
+    this.ctx.shell.send({ cmd: 'youtube', action: 'pause' });
+  }
+
   async power(on: boolean): Promise<void> {
     return on ? this.on() : this.off();
   }

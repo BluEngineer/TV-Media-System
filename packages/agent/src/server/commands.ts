@@ -6,6 +6,7 @@ import type { Ctx } from '../ctx';
 import type { Principal } from '../auth';
 import { click, moveMouse, scroll, tapKey, typeText } from '../win/input';
 import { createLog } from '../log';
+import { mediaTarget, type MediaAction } from './mediatarget';
 
 const log = createLog('commands');
 
@@ -17,22 +18,19 @@ function launcherInFront(ctx: Ctx): boolean {
   return s.foreground.launcher || (ctx.shell.connected && !ctx.shell.pid);
 }
 
-export async function mediaControl(ctx: Ctx, action: 'playpause' | 'next' | 'prev' | 'seek' | 'stop', positionMs?: number): Promise<void> {
-  const p = ctx.hub.s.player;
-  if (p.active && p.source === 'youtube') {
+export async function mediaControl(ctx: Ctx, action: MediaAction, positionMs?: number, target?: 'spotify' | 'player'): Promise<void> {
+  const who = mediaTarget(ctx.hub.s, ctx.mpv.active, action, target);
+  if (who === 'youtube') {
     const map = { playpause: 'toggle', next: 'forward', prev: 'back', seek: 'seek', stop: 'pause' } as const;
     ctx.shell.send({ cmd: 'youtube', action: map[action], value: positionMs !== undefined ? positionMs / 1000 : undefined });
     return;
   }
-  if (ctx.mpv.active) {
+  if (who === 'mpv') {
     const map = { playpause: 'toggle', next: 'next', prev: 'prev', seek: 'seek', stop: 'stop' } as const;
     return ctx.mpv.command(map[action], positionMs !== undefined ? positionMs / 1000 : undefined);
   }
-  const np = ctx.hub.s.nowPlaying;
-  const sp = ctx.hub.s.integrations.spotify;
-  if (np.source === 'spotify' && (sp === 'connected' || sp === 'mock') && action !== 'stop') {
-    return ctx.spotify.control(action, positionMs);
-  }
+  if (who === 'spotify' && action !== 'stop') return ctx.spotify.control(action, positionMs);
+  if (target) throw new Error(target === 'spotify' ? 'Spotify is not playing anything' : 'No video is playing');
   const key = action === 'playpause' ? 'mediaplaypause' : action === 'next' ? 'medianext' : action === 'prev' ? 'mediaprev' : 'mediastop';
   tapKey(key);
 }
@@ -133,7 +131,7 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
     case 'sleep.cancel':
       return ctx.sleep.cancel();
     case 'media.control':
-      return mediaControl(ctx, msg.action, msg.positionMs);
+      return mediaControl(ctx, msg.action, msg.positionMs, msg.target);
     case 'nowplaying.musicVideo':
       return ctx.musicVideo.setEnabled(!!msg.enabled);
     case 'nowplaying.videoOverride':
@@ -142,6 +140,13 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.musicVideo.nudge(Number(msg.deltaMs) || 0);
     case 'nowplaying.videoRetry':
       return ctx.musicVideo.retry(msg.itag ?? undefined, msg.code);
+    case 'nowplaying.fullVideo':
+      ctx.config.update((c) => {
+        c.ui.musicVideoFull = !!msg.enabled;
+      });
+      return ctx.hub.update((s) => {
+        s.ui.musicVideoFull = !!msg.enabled;
+      });
     case 'nowplaying.videoLook':
       return ctx.hub.update((s) => {
         if (msg.dim !== undefined) s.ui.musicVideoDim = Math.max(0, Math.min(90, Math.round(Number(msg.dim) || 0)));

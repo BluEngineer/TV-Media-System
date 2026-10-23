@@ -50,6 +50,8 @@
   });
 
   let queueOpen = $state(false);
+  // Full video: with the controls hidden, only the video shows (no text, cover, dimming or scrim).
+  const immersive = $derived(video && s.ui.musicVideoFull && !controlsVisible && !queueOpen);
   let videoEl = $state<HTMLVideoElement>();
   // False while the song is at a moment the video has no frame for (it can start later or end sooner).
   let inRange = $state(true);
@@ -85,7 +87,7 @@
   }
 
   function seek(deltaMs: number): void {
-    void act({ t: 'media.control', action: 'seek', positionMs: Math.max(0, Math.min(np.durationMs - 1000, pos + deltaMs)) });
+    void act({ t: 'media.control', action: 'seek', target: 'spotify', positionMs: Math.max(0, Math.min(np.durationMs - 1000, pos + deltaMs)) });
   }
 
   async function act(msg: Parameters<AgentClient['request']>[0]): Promise<void> {
@@ -156,18 +158,18 @@
     ></video>
     <!-- Owner-set dimming (Advanced Settings → General): a flat layer, cheaper than a CSS filter on 4K video.
          Fades to black while the song is at a moment the clip has no frame for (it ended early or starts later). -->
-    <div class="vdim" style:opacity={videoReady ? (inRange ? s.ui.musicVideoDim / 100 : 1) : 0}></div>
+    <div class="vdim" style:opacity={videoReady ? (!inRange ? 1 : immersive ? 0 : s.ui.musicVideoDim / 100) : 0}></div>
   {/if}
-  <div class="scrim" class:video></div>
+  <div class="scrim" class:video class:off={immersive}></div>
 
-  <div class="layout">
+  <div class="layout" class:immersive>
     <header class:hidden={!controlsVisible}>
       <span class="label-np">Now playing</span>
       <span>{np.device ? `Spotify Connect · ${np.onThisDevice ? 'on this TV' : np.device}` : 'Spotify Connect'}</span>
     </header>
 
     {#if hasTrack}
-      <div class="main">
+      <div class="main" class:centered={video}>
         <div class="art {video ? `with-video ${s.ui.musicVideoArt}` : ''}">
           {#if np.artUrl}<img src={np.artUrl} alt="" />{/if}
         </div>
@@ -191,17 +193,17 @@
           </div>
 
           <div class="controls" class:hidden={!controlsVisible}>
-            <button class="ctl" aria-label="Previous" use:focusable={{ group: 'np', onSelect: () => act({ t: 'media.control', action: 'prev' }) }}>
+            <button class="ctl" aria-label="Previous" use:focusable={{ group: 'np', onSelect: () => act({ t: 'media.control', action: 'prev', target: 'spotify' }) }}>
               <Icon name="prev" size="1.625rem" stroke={1.8} />
             </button>
             <button
               class="ctl play"
               aria-label={np.playing ? 'Pause' : 'Play'}
-              use:focusable={{ group: 'np', autofocus: true, onSelect: () => act({ t: 'media.control', action: 'playpause' }) }}
+              use:focusable={{ group: 'np', autofocus: true, onSelect: () => act({ t: 'media.control', action: 'playpause', target: 'spotify' }) }}
             >
               <Icon name={np.playing ? 'pause' : 'play'} size="1.75rem" stroke={2.4} />
             </button>
-            <button class="ctl" aria-label="Next" use:focusable={{ group: 'np', onSelect: () => act({ t: 'media.control', action: 'next' }) }}>
+            <button class="ctl" aria-label="Next" use:focusable={{ group: 'np', onSelect: () => act({ t: 'media.control', action: 'next', target: 'spotify' }) }}>
               <Icon name="next" size="1.625rem" stroke={1.8} />
             </button>
             <span class="vsep"></span>
@@ -214,6 +216,17 @@
               <span class="dot"></span>
               Music video · {np.musicVideo.enabled ? (np.musicVideo.status === 'searching' ? 'Finding…' : np.musicVideo.status === 'unavailable' ? 'Not found' : np.musicVideo.status === 'error' ? 'Error' : 'On') : 'Off'}
             </button>
+            {#if video}
+              <button
+                class="mvbtn"
+                class:on={s.ui.musicVideoFull}
+                aria-pressed={s.ui.musicVideoFull}
+                use:focusable={{ group: 'np', onSelect: () => act({ t: 'nowplaying.fullVideo', enabled: !s.ui.musicVideoFull }) }}
+              >
+                <span class="dot"></span>
+                Full video · {s.ui.musicVideoFull ? 'On' : 'Off'}
+              </button>
+            {/if}
             {#if !np.onThisDevice}
               <button class="mvbtn" use:focusable={{ group: 'np', onSelect: () => act({ t: 'spotify.transfer' }) }}>Play on this TV</button>
             {/if}
@@ -367,10 +380,15 @@
     position: absolute;
     inset: 0;
     background: linear-gradient(180deg, rgba(8, 8, 11, 0.15) 0%, rgba(8, 8, 11, 0.45) 100%);
-    transition: background var(--t-slow) var(--ease);
+    transition:
+      background var(--t-slow) var(--ease),
+      opacity 900ms var(--ease);
   }
   .scrim.video {
     background: linear-gradient(90deg, rgba(8, 8, 11, 0.94) 0%, rgba(8, 8, 11, 0.74) 35%, rgba(8, 8, 11, 0.45) 65%, rgba(8, 8, 11, 0.35) 100%);
+  }
+  .scrim.off {
+    opacity: 0;
   }
   .layout {
     position: relative;
@@ -378,6 +396,10 @@
     padding: 3.5rem 6rem 4rem;
     display: flex;
     flex-direction: column;
+    transition: opacity 900ms var(--ease);
+  }
+  .layout.immersive {
+    opacity: 0;
   }
   header,
   footer {
@@ -411,6 +433,10 @@
     align-items: center;
     min-height: 0;
   }
+  /* With a video the smaller cover leaves room on the right: centre cover + text as one block. */
+  .main.centered {
+    justify-content: center;
+  }
   .art {
     width: 46rem;
     height: 46rem;
@@ -430,8 +456,8 @@
     height: 34rem;
   }
   .art.with-video.small {
-    width: 24rem;
-    height: 24rem;
+    width: 28rem;
+    height: 28rem;
   }
   .art.with-video.hidden {
     width: 0;

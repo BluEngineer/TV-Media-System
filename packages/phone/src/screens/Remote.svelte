@@ -19,13 +19,16 @@
   const target = $derived(s.panel.input === 'game' ? s.audio.gameAudio : s.audio.output);
   const vol = $derived(s.audio.volumes[target]);
   const tvOn = $derived(s.panel.power !== 'off');
-  const np = $derived(
-    s.player.active
-      ? { title: s.player.title || 'Video', artist: s.player.artist || (s.player.source === 'youtube' ? 'YouTube' : 'Video player'), playing: !s.player.paused, art: s.player.artUrl }
-      : s.nowPlaying.title
-        ? { title: s.nowPlaying.title, artist: s.nowPlaying.artist, playing: s.nowPlaying.playing, art: s.nowPlaying.artUrl }
-        : null,
+  // The strip shows (and its button controls) what is playing; a paused video yields to playing music.
+  const spotifyStrip = $derived(
+    s.nowPlaying.title ? { title: s.nowPlaying.title, artist: s.nowPlaying.artist, playing: s.nowPlaying.playing, art: s.nowPlaying.artUrl, target: 'spotify' as const } : null,
   );
+  const playerStrip = $derived(
+    s.player.active
+      ? { title: s.player.title || 'Video', artist: s.player.artist || (s.player.source === 'youtube' ? 'YouTube' : 'Video player'), playing: !s.player.paused, art: s.player.artUrl, target: 'player' as const }
+      : null,
+  );
+  const np = $derived(playerStrip && (playerStrip.playing || !spotifyStrip?.playing) ? playerStrip : (spotifyStrip ?? playerStrip));
 
   async function power(): Promise<void> {
     buzz(15);
@@ -57,7 +60,7 @@
         <strong>{np.title}</strong>
         <span>{np.artist}</span>
       </div>
-      <button class="ic" aria-label={np.playing ? 'Pause' : 'Play'} onclick={() => { buzz(); client.send({ t: 'media.control', action: 'playpause' }); }}>
+      <button class="ic" aria-label={np.playing ? 'Pause' : 'Play'} onclick={() => { buzz(); client.send({ t: 'media.control', action: 'playpause', target: np.target }); }}>
         <Icon name={np.playing ? 'pause' : 'play'} size="1.25rem" stroke={2} />
       </button>
     </div>
@@ -173,8 +176,7 @@
     justify-content: center;
   }
   .dpad {
-    width: min(100%, 22rem);
-    margin: 0 auto;
+    width: 100%;
     aspect-ratio: 1;
     display: grid;
     grid-template-columns: repeat(3, 1fr);

@@ -166,6 +166,8 @@ export class AppService {
     if (!app) throw new Error(`Unknown app ${id}`);
     log.info('Launch', { id, action });
     if (app.command !== 'decor') await this.ctx.decor.stopDecor();
+    // Watching something else pauses YouTube; games don't (Moonlight, the gaming PC).
+    if (id === 'stremio' || id === 'twitch') this.ctx.tv.pauseYouTube(`${app.name} opened`);
     const shell = this.ctx.shell;
 
     switch (app.type) {

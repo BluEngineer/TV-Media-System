@@ -320,6 +320,9 @@ export class SpotifyService {
         this.ctx.hub.update((s) => {
           if (s.nowPlaying.id === trackId) s.nowPlaying.upNext = upNext;
         });
+        // Fetch the next track's music video ahead, so it starts the moment the track does.
+        const next = q?.queue?.[0];
+        if (next?.id) this.ctx.musicVideo.prefetch(next.id, next.artists?.map((a) => a.name).join(', ') ?? '', next.name, next.duration_ms);
       })
       .catch(() => undefined);
   }
@@ -361,8 +364,9 @@ export class SpotifyService {
   }
 
   private applyNowPlaying(np: Partial<NowPlaying>, trackChanged: boolean): void {
-    // mpv video playback owns Now Playing while it runs.
-    if (this.ctx.hub.s.player.active) return;
+    // mpv video playback owns Now Playing while it runs (a YouTube window, playing or paused, doesn't).
+    if (this.ctx.hub.s.player.active && this.ctx.hub.s.player.source === 'mpv') return;
+    if (np.playing && np.onThisDevice && !this.wasPlaying) this.ctx.tv.pauseYouTube('Spotify started playing on this TV');
     // The first poll after start only records state; auto-open needs a real transition.
     const startedHere = this.primed && !!np.playing && np.onThisDevice && !this.wasPlaying;
     this.primed = true;
@@ -399,6 +403,7 @@ export class SpotifyService {
     const status = this.ctx.hub.s.integrations.spotify;
     const playing = this.ctx.hub.s.nowPlaying.playing;
     const resolved = action === 'playpause' ? (playing ? 'pause' : 'play') : action;
+    if (resolved === 'play') this.ctx.tv.pauseYouTube('Spotify play');
     if (status === 'mock') {
       const m = this.mock;
       if (resolved === 'pause' && m.playing) {

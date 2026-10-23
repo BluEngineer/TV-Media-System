@@ -76,6 +76,7 @@ async function main(): Promise<void> {
     s.ui.musicVideoDefault = cfg.ui.musicVideoDefault;
     s.ui.musicVideoDim = cfg.ui.musicVideoDim;
     s.ui.musicVideoArt = cfg.ui.musicVideoArt;
+    s.ui.musicVideoFull = cfg.ui.musicVideoFull;
     s.ui.controllerHints = cfg.ui.controllerHints;
   });
 

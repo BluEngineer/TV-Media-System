@@ -30,6 +30,7 @@ export class MpvService {
   async play(file: string, title: string): Promise<void> {
     const exe = this.exe();
     if (!exe) throw new Error('mpv is not installed (winget install shinchiro.mpv)');
+    this.ctx.tv.pauseYouTube('a video from Media started');
     if (this.sock && this.proc) {
       this.send(['loadfile', file, 'replace']);
       return;

@@ -22,6 +22,7 @@ export const dirs = {
   drops: path.join(DATA_DIR, 'drops'),
   fakeNas: path.join(DATA_DIR, 'fake-nas'),
   wallpapers: path.join(DATA_DIR, 'wallpapers'),
+  musicVideos: path.join(DATA_DIR, 'music-videos'),
   mpvWatchLater: path.join(DATA_DIR, 'mpv-watch-later'),
   web: {
     tv: path.join(REPO_ROOT, 'packages', 'shell', 'dist', 'tv'),

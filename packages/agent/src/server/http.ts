@@ -146,6 +146,7 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
       s.ui.musicVideoDefault = next.ui.musicVideoDefault;
       s.ui.musicVideoDim = next.ui.musicVideoDim;
       s.ui.musicVideoArt = next.ui.musicVideoArt;
+      s.ui.musicVideoFull = next.ui.musicVideoFull;
       s.ui.controllerHints = next.ui.controllerHints;
       s.system.pcWhenTvOff = next.power.pcWhenTvOff;
       s.system.measuredWakeSec = next.power.measuredWakeSec;
@@ -460,6 +461,13 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
       if (fs.existsSync(captureFile) && fs.statSync(captureFile).mtimeMs > before) return { ok: true, url: `/api/tv/capture.jpg?t=${Date.now()}` };
     }
     return reply.code(504).send({ error: 'The TV shell did not answer (is the Electron window running?)' });
+  });
+
+  /** Music-video clips, downloaded by the agent; served while they are still downloading. Public like /art. */
+  app.get<{ Params: { file: string } }>('/musicvideo/:file', async (req, reply) => {
+    const clip = /^[\w-]{11}\.(webm|mp4)$/.test(req.params.file) ? ctx.musicVideo.cache.byFile(req.params.file) : null;
+    if (!clip) return reply.code(404).send({ error: 'Not in the clip cache' });
+    return ctx.musicVideo.cache.serve(clip, req.headers.range, reply);
   });
 
   /** Reloads the TV screen (the launcher page) without restarting anything else. */

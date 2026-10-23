@@ -15,7 +15,73 @@ TV OS is a custom TV front end for a Windows media PC: a Dell OptiPlex 3060 with
 
 All of it lives in one npm-workspaces monorepo at `C:\Users\Bas\Documents\CODE\TV Media System`. Development happens on Bas's own PC (not the OptiPlex), against a built-in mock panel and sample data.
 
-## Status
+## Latest session (2026-10-23, afternoon): read this first
+
+Everything below is committed on `main` (the clip-cache commit follows `297830e`). Bas tested the clip cache; still to test live are the YouTube hero and YouTube auto-pause.
+
+### Where it stands
+
+**Committed as `297830e`:**
+- the real PH55 panel link (display ID 17, slow input ack, colour temperature instead of tone);
+- instant TV on (screen off via MDC 0xF9 instead of power off);
+- Spotify controls fixed, Spotify queue panel on the TV;
+- music video synced to the Spotify clock, with intro offset auto-matched against the album audio (`services/audioalign.ts`), plus a manual − / + nudge;
+- video dimming and cover-size settings; Home hero shows the playing cover and video;
+- phone D-pad fix; 1920 px Stremio art; Health → "Reload TV screen".
+
+**Committed after that (clip cache):**
+
+| What | Files |
+|---|---|
+| Music videos downloaded to a clip cache, played by the TV from the agent | `services/videocache.ts` (new), `services/musicvideo.ts`, `server/http.ts` (`GET /musicvideo/:file`, public, Range, serves while downloading), `paths.ts` (`.data/music-videos`) |
+| Pre-download of the next queued track | `spotify.ts` → `musicVideo.prefetch` |
+| 1080p cap (Bas: "never higher than 1080"), saved 2160 configs migrated; `ytdlp.cacheGb` (default 6) | `schema.ts`, Admin → Integrations |
+| Home hero video follows the song (seek if > 1 s off, pause with Spotify, hide where the clip has no frame) | `HeroBackdrop.svelte` |
+| Video mode: cover 28rem, cover + text centred | `NowPlaying.svelte` |
+| yt-dlp format exclusion fixed: `[format_id!=313]` is silently ignored, `[format_id!~='^313$']` works | `musicvideo.ts` |
+
+Bas tested the clip cache during his limit break: works.
+
+**Added after that (same commit):**
+- **YouTube vs Spotify:**
+  - `media.control` takes a `target`. The rule lives in `server/mediatarget.ts`, with unit tests: Spotify screens send `'spotify'`; otherwise the screen in front decides, then what's playing.
+  - Spotify no longer steps aside for a paused YouTube window. That was the "Nothing playing" bug: `applyNowPlaying` only yields to mpv now.
+  - `tv.pauseYouTube()` runs when Spotify starts on this TV, when Stremio or Twitch opens, and when mpv plays. Games don't trigger it.
+- **Full video** (`ui.musicVideoFull`, `nowplaying.fullVideo`, a button on Now Playing): with the controls hidden only the video shows.
+- **Home hero:** YouTube shows the current or paused video (maxres thumbnail, hqdefault fallback); Stremio shows the last-watched backdrop.
+- **Phone:**
+  - full-width D-pad;
+  - the remote reloads itself when the PC has a newer build (`phone/src/main.ts`, on returning to the app). Bas's phone had kept an old open tab, so he never saw the fixed D-pad and volume row.
+- **The panel is Full HD, not 4K:** PH55F-P native 1920×1080; its EDID tops out at 1920×1080@60. The brief's "4K60" was wrong.
+
+`npm run check` passes (28/28 tests) and the web apps are built. Not verified live: the YouTube hero and the YouTube auto-pause; YouTube wasn't open during testing.
+- **Verified:** downloads (Tonight 30 MB and Girl Like Me 24 MB in ~10 s each); `/musicvideo/qRAJowgHqxA.webm` answers 206 `video/webm` with working seeks.
+- **Not verified:** the TV actually playing a cached clip, including the growing-file case while a clip still downloads.
+
+### Why the clip cache
+
+When the TV streamed straight from googlevideo, it failed often:
+- "MEDIA_ELEMENT_ERROR: Format error" at readyState 0;
+- "PIPELINE_ERROR_READ: data source error" mid-play.
+
+Every format failed alike (VP9 and H.264, 720p and 1080p), and the same link often played later. The failures lined up with this PC's own yt-dlp downloads: the audio match, and once my browser-pane copy of the TV page playing the same stream. Retrying only asked YouTube for more. So the TV no longer talks to YouTube at all.
+
+### Test plan (Girl Like Me is Bas's baseline track)
+
+1. Make sure TV OS runs. Ideally Bas uses **Stop TV → Start TV**, which brings back the vite watchers and an Electron without a debug port. Otherwise run `npm.cmd run build:web` and `POST /api/tv/reload`.
+2. Play Girl Like Me from the start, then a track never played before. The video should appear within a few seconds and play to the end. It should follow seeks in the Spotify app.
+3. Check both screens: Now Playing (centred, 28rem cover) and the Home hero (Spotify tile focused).
+4. Watch the log: `[clips]` downloads, `[tv-screen]` errors from the TV page, `[musicvideo]` matches and retries.
+5. If the TV fails on a cached clip, check `VideoCache.serve` / `readGrowing` (Content-Length while the size is still the yt-dlp estimate, end of file).
+6. Then commit. Git identity below.
+
+### Other open points
+- "Nothing playing" flashes and the video switching off came from **agent restarts during development** (tsx watch). The video on/off choice is now remembered (`ui.musicVideoDefault`).
+- Not seen on the panel yet: the queue panel's slide animation; the fade to black when a clip ends before the song.
+- Seen once: the album match ran twice for one track. `needsAlign` is now checked when the match runs.
+- `.data/test-fixtures/cdp-net.mjs` watches the TV page's googlevideo/clip requests (needs the debug port). `mdc-probe.mts` is the read-only MDC probe.
+
+## Earlier status (first session)
 
 Commits so far, all on `main`:
 
@@ -25,11 +91,8 @@ Commits so far, all on `main`:
 | `f76b985` | Decor/ambient mode, Wallpaper Engine import, phone + Spotify additions, `setup-media-pc.ps1` |
 | `24f4ccc` | `dev.cmd` launcher |
 | `f4a21a9` | Mouse control on the TV, Start/Stop shortcuts, phone app mode, pairing fixes |
-
-- `npm run check` passes: typecheck, svelte-check (0 errors in ui/shell/phone/admin), 20/20 unit tests.
-- `npm run build` passes.
-- The working tree was clean at handoff.
-- TV OS was **stopped** at handoff. Start it with the **Start TV** desktop shortcut.
+| `51cc6a0` | Session handoff |
+| `297830e` | PH55 panel link, instant TV on, synced music videos, Spotify queue (second session) |
 
 ### Built (everything in the brief except the items under "Not built")
 

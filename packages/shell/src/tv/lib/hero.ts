@@ -54,6 +54,11 @@ export function heroForCw(item: ContinueItem): HeroContent {
   };
 }
 
+/** YouTube thumbnails come small (hqdefault, 480×360); ask for the 1280×720 one. HeroBackdrop falls back if it doesn't exist. */
+export function youtubeHiRes(url: string): string {
+  return /i\.ytimg\.com\/vi(_webp)?\/[\w-]{11}\//.test(url) ? url.replace(/\/[a-z0-9_]+\.(jpg|webp)(\?.*)?$/, '/maxresdefault.jpg') : url;
+}
+
 export function heroForApp(app: AppTile, s: TvState, use4k: boolean): HeroContent {
   const d = DEFAULT_HERO[app.id] ?? { eyebrow: app.type === 'web' ? 'Shortcut' : 'App', line: '', primary: 'Open' };
   const base: HeroContent = {
@@ -69,11 +74,28 @@ export function heroForApp(app: AppTile, s: TvState, use4k: boolean): HeroConten
   };
 
   switch (app.id) {
+    case 'youtube': {
+      // The video in the YouTube window (playing or paused) features in the hero, like Spotify.
+      const p = s.player;
+      if (p.active && p.source === 'youtube') {
+        base.key = `app:youtube:${p.title}`;
+        base.eyebrow = p.paused ? 'Paused' : 'Now playing';
+        base.line = p.artist ? `${p.title} — ${p.artist}` : p.title;
+        base.primary = { label: p.paused ? 'Resume' : 'Watch', action: { kind: 'launch', appId: 'youtube' } };
+        if (p.artUrl) base.art = youtubeHiRes(p.artUrl);
+      }
+      break;
+    }
     case 'stremio': {
       const cw = s.continueWatching[0];
       if (cw) {
         base.eyebrow = 'Resume';
         base.line = `${cw.title}${cw.meta ? ' · ' + cw.meta : ''}`;
+        // What you last watched features in the hero (its 1920 px backdrop).
+        if (cw.backdrop) {
+          base.key = `app:stremio:${cw.id}`;
+          base.art = cw.backdrop;
+        }
         base.primary = { label: 'Resume', action: { kind: 'launch', appId: 'stremio', action: `resume:${cw.id}` } };
       } else base.primary = { label: 'Open Stremio', action: { kind: 'launch', appId: 'stremio', action: 'open' } };
       base.secondary = cw ? { label: 'Open Stremio', action: { kind: 'launch', appId: 'stremio', action: 'open' } } : null;
