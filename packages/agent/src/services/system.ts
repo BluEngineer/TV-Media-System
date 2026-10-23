@@ -4,17 +4,47 @@ import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
 import type { Ctx } from '../ctx';
 import { win } from '../win/ffi';
+import { idleMs } from '../win/windows';
 import { createLog, errMsg } from '../log';
 
 const log = createLog('system');
 
 export class SystemService {
+  /** Windows' screen-off time in seconds (the shorter of plugged-in and battery); 0 = never. */
+  private screenOffSec = 0;
+
   constructor(private ctx: Ctx) {}
 
   start(): void {
     this.refreshUrls();
     setInterval(() => this.refreshUrls(), 60_000).unref();
     void this.detectTailscale();
+    this.readScreenOff();
+    setInterval(() => this.readScreenOff(), 60_000).unref();
+    setInterval(() => this.checkScreensIdle(), 5_000).unref();
+  }
+
+  /** Reads the power plan's "turn off the display after" (no admin needed). The media PC's setup sets it to never. */
+  private readScreenOff(): void {
+    execFile('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_VIDEO', 'VIDEOIDLE'], { windowsHide: true, timeout: 10_000 }, (err, out) => {
+      if (err) return;
+      const values = [...out.matchAll(/Current (?:AC|DC) Power Setting Index:\s*0x([0-9a-f]+)/gi)].map((m) => parseInt(m[1], 16)).filter((v) => v > 0);
+      this.screenOffSec = values.length ? Math.min(...values) : 0;
+    });
+  }
+
+  /**
+   * A playing video in the TV window (even muted) holds the screens on. Once nobody has touched the
+   * PC for the screen-off time, the TV pauses its background videos so Windows can turn them off.
+   */
+  private checkScreensIdle(): void {
+    const idle = idleMs();
+    const screensIdle = this.screenOffSec > 0 && idle !== null && idle >= this.screenOffSec * 1000 - 5_000;
+    if (screensIdle === this.ctx.hub.s.system.screensIdle) return;
+    log.info(screensIdle ? 'PC idle past the screen-off time: pausing background videos' : 'PC in use again');
+    this.ctx.hub.update((s) => {
+      s.system.screensIdle = screensIdle;
+    });
   }
 
   /** LAN IPv4 the phone can reach: prefer Wi-Fi, skip the direct MDC link, Tailscale and virtual adapters. */

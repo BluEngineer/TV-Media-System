@@ -38,10 +38,64 @@ function hwndOf(win: BrowserWindow | BaseWindow): number {
   return buf.length >= 8 ? Number(buf.readBigUInt64LE(0)) : buf.readUInt32LE(0);
 }
 
+// Windowed mode (dev, or a PC that isn't only a TV): where the TV window was and whether it was
+// full screen (F11), so it comes back on the same screen, e.g. the panel next to a laptop.
+const WINDOW_FILE = path.join(DATA_DIR, 'tv-window.json');
+interface SavedWindow {
+  bounds: Rectangle;
+  fullscreen: boolean;
+}
+
+function savedWindow(): SavedWindow | null {
+  try {
+    const w = JSON.parse(fs.readFileSync(WINDOW_FILE, 'utf8')) as SavedWindow;
+    // Only if that spot is still on a connected screen.
+    const d = screen.getDisplayMatching(w.bounds);
+    const visible = w.bounds.x < d.bounds.x + d.bounds.width && w.bounds.x + w.bounds.width > d.bounds.x && w.bounds.y < d.bounds.y + d.bounds.height && w.bounds.y + w.bounds.height > d.bounds.y;
+    return visible ? w : null;
+  } catch {
+    return null;
+  }
+}
+
+let saveTimer: NodeJS.Timeout | null = null;
+function saveWindow(): void {
+  if (FULLSCREEN || !main) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!main || main.isDestroyed()) return;
+    const fullscreen = main.isFullScreen();
+    const prev = savedWindow();
+    // In full screen, keep the last windowed bounds (on the same screen) to return to.
+    const bounds = fullscreen && prev ? prev.bounds : main.getBounds();
+    try {
+      fs.writeFileSync(WINDOW_FILE, JSON.stringify({ bounds, fullscreen } satisfies SavedWindow));
+    } catch {
+      /* not important */
+    }
+  }, 500);
+}
+
+/** F11: the TV window and its child windows (YouTube, browser) go full screen on the TV window's screen, or back. */
+function toggleFullscreen(): void {
+  if (FULLSCREEN || !main) return;
+  const on = !main.isFullScreen();
+  main.setFullScreen(on);
+  const area = screen.getDisplayMatching(main.getBounds()).bounds;
+  for (const w of children.values()) {
+    if (w.isDestroyed()) continue;
+    if (on) w.setBounds(area);
+    w.setFullScreen(on);
+  }
+  saveWindow();
+}
+
 /** Windowed dev size: 1920×1080 scaled down to fit the work area, keeping 16:9. */
 function windowBounds(): Rectangle {
   const d = screen.getPrimaryDisplay();
   if (FULLSCREEN) return d.bounds;
+  const saved = savedWindow();
+  if (saved) return saved.bounds;
   const wa = d.workArea;
   const scale = Math.min(1, (wa.width * 0.92) / 1920, (wa.height * 0.92) / 1080);
   const width = Math.round(1920 * scale);
@@ -88,7 +142,17 @@ function createMain(): void {
     },
   });
   main.setMenuBarVisibility(false);
-  main.once('ready-to-show', () => main?.show());
+  main.once('ready-to-show', () => {
+    main?.show();
+    if (!FULLSCREEN && savedWindow()?.fullscreen) main?.setFullScreen(true);
+  });
+  for (const ev of ['moved', 'resized', 'enter-full-screen', 'leave-full-screen'] as const) main.on(ev as 'moved', saveWindow);
+  main.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11') {
+      event.preventDefault();
+      toggleFullscreen();
+    }
+  });
   if (FULLSCREEN) {
     // Production (§5.1): stay above the taskbar and stray windows while the launcher is in front.
     main.on('focus', () => main?.setAlwaysOnTop(true, 'screen-saver'));
@@ -154,12 +218,14 @@ function openChild(spec: WindowSpec): void {
     notifyChild(id);
     return;
   }
-  const b = main ? main.getContentBounds() : windowBounds();
+  // Child windows cover the TV window: its whole screen when it is full screen (F11 or production).
+  const full = FULLSCREEN || !!main?.isFullScreen();
+  const b = main ? (full ? screen.getDisplayMatching(main.getBounds()).bounds : main.getContentBounds()) : windowBounds();
   if (spec.kind === 'youtube') {
     const win = new BrowserWindow({
       ...b,
       frame: false,
-      fullscreen: FULLSCREEN,
+      fullscreen: full,
       backgroundColor: '#000000',
       autoHideMenuBar: true,
       title: 'YouTube',
@@ -171,7 +237,7 @@ function openChild(spec: WindowSpec): void {
     return;
   }
   // Browser / web shortcut: BaseWindow with an optional toolbar view above the page.
-  const win = new BaseWindow({ ...b, frame: false, fullscreen: FULLSCREEN, backgroundColor: '#08090b', title: 'Browser' });
+  const win = new BaseWindow({ ...b, frame: false, fullscreen: full, backgroundColor: '#08090b', title: 'Browser' });
   const content = new WebContentsView({ webPreferences: { partition: 'persist:browser', contextIsolation: true, sandbox: true } });
   const bar = spec.toolbar
     ? new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'bar-preload.cjs'), contextIsolation: true, sandbox: true } })
@@ -209,6 +275,11 @@ function attachChild(id: string, win: BrowserWindow | BaseWindow, wc: Electron.W
   // Back: browser history first, then close (YouTube handles Escape itself).
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') {
+      event.preventDefault();
+      toggleFullscreen();
+      return;
+    }
     if (input.key === 'F1') {
       // Home from any TV window (keyboard / TeamViewer), same as the controller's Home button.
       event.preventDefault();

@@ -34,6 +34,7 @@ Or double-click `dev.cmd` (or run `.\dev.cmd`). It does the same in a visible wi
 | Home | F1 (also in YouTube and browser windows) | — | PS button |
 | Quick panel | F2 | The sliders button top-right; click outside to close | △ |
 | Tile menu | F10 | Right-click a tile | Options |
+| Full screen (windowed mode) | F11, remembered; YouTube and browser windows follow | — | — |
 | Play/pause | Media key | — | □ |
 
 ### Phone

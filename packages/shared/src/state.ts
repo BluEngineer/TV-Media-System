@@ -167,6 +167,11 @@ export interface SystemState {
   notice: string | null;
   /** For "PC when TV is off = Sleep": a relay URL the phone calls to wake the PC, and its MAC. */
   wake: { url: string; mac: string | null };
+  /**
+   * Nobody has touched the PC for Windows' screen-off time. The TV pauses its background videos then:
+   * a playing video (even muted) keeps Windows from turning the screens off.
+   */
+  screensIdle: boolean;
 }
 
 export interface UiState {
@@ -400,6 +405,7 @@ export function initialState(): TvState {
       urls: { lan: null, tailscale: null },
       notice: null,
       wake: { url: '', mac: null },
+      screensIdle: false,
     },
     ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', musicVideoFull: false, controllerHints: false },
     shell: { connected: false, screen: 'home', lastSeen: null, childWindow: null },

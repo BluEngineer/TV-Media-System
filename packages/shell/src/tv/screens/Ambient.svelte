@@ -119,7 +119,7 @@
   {#if current}
     {#key `${cycle}:${current.wallpaper.id}`}
       <div class="layer" transition:fade={{ duration: 1600 }}>
-        <Wallpaper wallpaper={current.wallpaper} seconds={current.seconds} {client} onended={() => step(1)} />
+        <Wallpaper wallpaper={current.wallpaper} seconds={current.seconds} {client} onended={() => step(1)} hold={s.system.screensIdle} />
       </div>
     {/key}
   {/if}

@@ -12,9 +12,18 @@
     seconds: number;
     client: AgentClient;
     onended?: () => void;
+    /** Pause a video wallpaper (the PC is idle past the screen-off time, so Windows may turn the screens off). */
+    hold?: boolean;
   }
 
-  let { wallpaper: w, seconds, client, onended }: Props = $props();
+  let { wallpaper: w, seconds, client, onended, hold = false }: Props = $props();
+
+  let videoEl = $state<HTMLVideoElement>();
+  $effect(() => {
+    if (!videoEl) return;
+    if (hold) videoEl.pause();
+    else void videoEl.play().catch(() => undefined);
+  });
 
   // Photo-folder wallpapers cycle their own images inside the item's time.
   let photos = $state<string[]>([]);
@@ -56,7 +65,7 @@
 <div class="wp" style:--dur="{Math.max(20, seconds)}s" style:--origin={origin}>
   {#if w.kind === 'video'}
     <!-- svelte-ignore a11y_media_has_caption -->
-    <video class="fill" src={w.src} autoplay muted playsinline loop={seconds > 0} onended={() => onended?.()}></video>
+    <video class="fill" bind:this={videoEl} src={w.src} autoplay muted playsinline loop={seconds > 0} onended={() => onended?.()}></video>
   {:else if w.kind === 'web'}
     <iframe class="fill web" title={w.name} src={w.src} sandbox="allow-scripts" tabindex="-1" referrerpolicy="no-referrer"></iframe>
   {:else if w.kind === 'image'}

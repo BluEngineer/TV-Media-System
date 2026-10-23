@@ -60,6 +60,11 @@
   function syncVideo(): void {
     const v = videoEl;
     if (!v || !video || v.readyState < 1 || v.seeking) return;
+    // Nobody has touched the PC for the screen-off time: a playing video would keep the screens on.
+    if (s.system.screensIdle) {
+      if (!v.paused) v.pause();
+      return;
+    }
     const target = (pos + np.musicVideo.offsetMs) / 1000;
     inRange = target >= 0 && (!Number.isFinite(v.duration) || target < v.duration - 0.2);
     if (!inRange || !np.playing) {

@@ -48,7 +48,8 @@
   function songAt(offsetMs: number): { t: number; playing: boolean } {
     const np = s.nowPlaying;
     const pos = livePosition(np.progressMs, np.sampledAt - client.serverOffset(), np.playing, np.durationMs, Date.now());
-    return { t: (pos + offsetMs) / 1000, playing: np.playing };
+    // While the PC is idle past the screen-off time the hero video holds still, so the screens can turn off.
+    return { t: (pos + offsetMs) / 1000, playing: np.playing && !s.system.screensIdle };
   }
 
   async function run(a: HeroAction): Promise<void> {
