@@ -2,14 +2,25 @@
 // and bringing a window to the front despite Windows' foreground lock (§5.4).
 
 import path from 'node:path';
-import { win } from './ffi';
-import { nudgeForegroundLock } from './input';
+import { win, type Win32 } from './ffi';
+import { click, moveMouse, moveMouseTo, nudgeForegroundLock, scroll } from './input';
 import { createLog } from '../log';
 
 const log = createLog('windows');
 
 const SW_RESTORE = 9;
 const SW_SHOW = 5;
+const GWL_STYLE = -16;
+const WS_FRAME = 0x00c00000 | 0x00040000; // caption, sizing border
+const HWND_TOP = 0;
+const HWND_NOTOPMOST = -2;
+const SWP_NOSIZE = 0x1;
+const SWP_NOMOVE = 0x2;
+const SWP_NOACTIVATE = 0x10;
+const SWP_FRAMECHANGED = 0x20;
+const SWP_SHOWWINDOW = 0x40;
+const MONITOR_DEFAULTTONEAREST = 2;
+const DPI_PER_MONITOR_AWARE_V2 = -4;
 const GW_OWNER = 4;
 const WM_CLOSE = 0x0010;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -120,6 +131,140 @@ export function focusWindow(hwnd: number): boolean {
   const ok = w.GetForegroundWindow() === hwnd;
   if (!ok) log.debug('focusWindow did not take', { hwnd, fg: w.GetForegroundWindow() });
   return ok;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Runs `fn` with physical-pixel coordinates (the TV and the laptop screen use different scaling). */
+export function physical<T>(w: Win32, fn: () => T): T {
+  const prev = w.SetThreadDpiAwarenessContext?.(DPI_PER_MONITOR_AWARE_V2) ?? 0;
+  try {
+    return fn();
+  } finally {
+    if (prev) w.SetThreadDpiAwarenessContext?.(prev);
+  }
+}
+
+export function rectOf(w: Win32, hwnd: number): Rect {
+  const r = Buffer.alloc(16);
+  w.GetWindowRect(hwnd, r);
+  return { x: r.readInt32LE(0), y: r.readInt32LE(4), w: r.readInt32LE(8) - r.readInt32LE(0), h: r.readInt32LE(12) - r.readInt32LE(4) };
+}
+
+/** The whole monitor a window is on (call inside `physical`). */
+export function monitorRect(w: Win32, hwnd: number): Rect | null {
+  const info = Buffer.alloc(40);
+  info.writeUInt32LE(40, 0);
+  if (!w.GetMonitorInfoW(w.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), info)) return null;
+  const x = info.readInt32LE(4);
+  const y = info.readInt32LE(8);
+  return { x, y, w: info.readInt32LE(12) - x, h: info.readInt32LE(16) - y };
+}
+
+/**
+ * Brings an app's window in front of the TV window: the TV window gives up "always on top"
+ * first (it holds it while focused), so the app shows even if Windows refuses the focus change.
+ * With `fill`, the app also goes full screen on the TV (the TV window's monitor), without a
+ * border, the way Stremio's own full screen looks.
+ */
+export function bringToTv(hwnd: number, tvHwnd: number | null, fill: boolean): void {
+  const w = win();
+  if (!w || !hwnd || !w.IsWindow(hwnd)) return;
+  const tvOk = !!tvHwnd && w.IsWindow(tvHwnd);
+  physical(w, () => {
+    const tv = fill && tvOk ? monitorRect(w, tvHwnd!) : null;
+    if (tv) {
+      if (w.IsIconic(hwnd) || w.IsZoomed(hwnd)) w.ShowWindow(hwnd, SW_RESTORE);
+      const style = w.GetWindowLongPtrW(hwnd, GWL_STYLE) >>> 0;
+      const borderless = (style & ~WS_FRAME) >>> 0;
+      if (style !== borderless) w.SetWindowLongPtrW(hwnd, GWL_STYLE, borderless | 0);
+      const r = rectOf(w, hwnd);
+      if (style !== borderless || r.x !== tv.x || r.y !== tv.y || r.w !== tv.w || r.h !== tv.h) {
+        w.SetWindowPos(hwnd, HWND_TOP, tv.x, tv.y, tv.w, tv.h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        log.info('Put the app full screen on the TV', { hwnd });
+      }
+    }
+    if (tvOk) w.SetWindowPos(tvHwnd!, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    w.SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+  });
+  focusWindow(hwnd);
+}
+
+// ───── The phone's trackpad, kept on the TV ─────
+//
+// The trackpad moves the cursor from wherever it is, and on a PC with more screens that can
+// be a laptop screen next to the TV, where taps would click on things nobody sees. So the
+// first move brings the cursor to the middle of the TV, moves don't leave the TV's edges,
+// and taps and scrolls only act while the cursor is on the TV.
+
+function cursorAt(w: Win32): { x: number; y: number } {
+  const p = Buffer.alloc(8);
+  w.GetCursorPos(p);
+  return { x: p.readInt32LE(0), y: p.readInt32LE(4) };
+}
+
+const inside = (p: { x: number; y: number }, r: Rect) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h;
+
+/** Pulls the cursor back onto the TV if the last move took it over an edge. */
+function keepOnTv(w: Win32, tv: Rect): void {
+  const p = cursorAt(w);
+  if (!inside(p, tv)) moveMouseTo(Math.min(Math.max(p.x, tv.x), tv.x + tv.w - 1), Math.min(Math.max(p.y, tv.y), tv.y + tv.h - 1));
+}
+
+let settle: NodeJS.Timeout | undefined;
+
+/** Runs `fn` with the TV's screen, when there is one (otherwise the plain pointer action). */
+function onTv(tvHwnd: number | null, fn: (w: Win32, tv: Rect) => void, plain: () => void): void {
+  const w = win();
+  if (!w || !tvHwnd || !w.IsWindow(tvHwnd)) return plain();
+  physical(w, () => {
+    const tv = monitorRect(w, tvHwnd);
+    if (tv) fn(w, tv);
+    else plain();
+  });
+}
+
+export function trackpadMove(tvHwnd: number | null, dx: number, dy: number): void {
+  onTv(
+    tvHwnd,
+    (w, tv) => {
+      // Moves arrive many times a second; the previous one has landed by now.
+      if (!inside(cursorAt(w), tv)) {
+        moveMouseTo(tv.x + tv.w / 2, tv.y + tv.h / 2);
+        return;
+      }
+      moveMouse(dx, dy);
+      clearTimeout(settle);
+      settle = setTimeout(() => onTv(tvHwnd, keepOnTv, () => undefined), 60);
+    },
+    () => void moveMouse(dx, dy),
+  );
+}
+
+export function trackpadClick(tvHwnd: number | null, button: 'left' | 'right' | 'middle' = 'left'): void {
+  onTv(
+    tvHwnd,
+    (w, tv) => {
+      if (inside(cursorAt(w), tv)) click(button);
+      else moveMouseTo(tv.x + tv.w / 2, tv.y + tv.h / 2); // first bring it to the TV; no click elsewhere
+    },
+    () => void click(button),
+  );
+}
+
+export function trackpadScroll(tvHwnd: number | null, dy: number, dx: number): void {
+  onTv(
+    tvHwnd,
+    (w, tv) => {
+      if (inside(cursorAt(w), tv)) scroll(dy, dx);
+    },
+    () => void scroll(dy, dx),
+  );
 }
 
 export function closeWindow(hwnd: number): boolean {

@@ -47,11 +47,22 @@ const WINDOW_FILE = path.join(DATA_DIR, 'tv-window.json');
 interface SavedWindow {
   bounds: Rectangle;
   fullscreen: boolean;
+  /** Name of the screen it was on (e.g. "SyncMaster"), to find the TV again after it was gone. */
+  display?: string;
+}
+
+function readSaved(): SavedWindow | null {
+  try {
+    return JSON.parse(fs.readFileSync(WINDOW_FILE, 'utf8')) as SavedWindow;
+  } catch {
+    return null;
+  }
 }
 
 function savedWindow(): SavedWindow | null {
   try {
-    const w = JSON.parse(fs.readFileSync(WINDOW_FILE, 'utf8')) as SavedWindow;
+    const w = readSaved();
+    if (!w) return null;
     // Only if that spot is still on a connected screen.
     const d = screen.getDisplayMatching(w.bounds);
     const visible = w.bounds.x < d.bounds.x + d.bounds.width && w.bounds.x + w.bounds.width > d.bounds.x && w.bounds.y < d.bounds.y + d.bounds.height && w.bounds.y + w.bounds.height > d.bounds.y;
@@ -61,9 +72,12 @@ function savedWindow(): SavedWindow | null {
   }
 }
 
+/** True while the TV's screen is gone and Windows has parked the TV window elsewhere. */
+let displaced = false;
+
 let saveTimer: NodeJS.Timeout | null = null;
 function saveWindow(): void {
-  if (FULLSCREEN || !main) return;
+  if (FULLSCREEN || !main || displaced) return;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     if (!main || main.isDestroyed()) return;
@@ -72,7 +86,7 @@ function saveWindow(): void {
     // In full screen, keep the last windowed bounds (on the same screen) to return to.
     const bounds = fullscreen && prev ? prev.bounds : main.getBounds();
     try {
-      fs.writeFileSync(WINDOW_FILE, JSON.stringify({ bounds, fullscreen } satisfies SavedWindow));
+      fs.writeFileSync(WINDOW_FILE, JSON.stringify({ bounds, fullscreen, display: screen.getDisplayMatching(bounds).label } satisfies SavedWindow));
     } catch {
       /* not important */
     }
@@ -91,6 +105,51 @@ function toggleFullscreen(): void {
     w.setFullScreen(on);
   }
   saveWindow();
+}
+
+const overlaps = (a: Rectangle, b: Rectangle) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+/** The screen the TV window belongs on: by its name, else the one under its saved spot. Null while it's gone. */
+function tvScreen(): Electron.Display | null {
+  const saved = readSaved();
+  if (!saved) return null;
+  const all = screen.getAllDisplays();
+  const named = saved.display ? all.filter((d) => d.label === saved.display) : [];
+  return named.length === 1 ? named[0] : (all.find((d) => overlaps(saved.bounds, d.bounds)) ?? null);
+}
+
+/**
+ * The TV's screen disappears when the panel goes fully off (its own remote, HDMI asleep), and
+ * Windows moves the TV window to another screen. That spot isn't remembered, and as soon as
+ * the TV's screen is back the window returns there (full screen again if it was), with its
+ * child windows (YouTube, browser).
+ */
+function followTvScreen(): void {
+  if (FULLSCREEN || !main || main.isDestroyed()) return;
+  const saved = readSaved();
+  if (!saved) return;
+  const tv = tvScreen();
+  if (!tv) {
+    displaced = true;
+    return;
+  }
+  if (screen.getDisplayMatching(main.getBounds()).id === tv.id) {
+    displaced = false;
+    return;
+  }
+  displaced = true;
+  if (main.isFullScreen()) main.setFullScreen(false);
+  main.setBounds(saved.bounds);
+  if (saved.fullscreen) {
+    main.setFullScreen(true);
+    for (const w of children.values()) {
+      if (w.isDestroyed()) continue;
+      w.setBounds(tv.bounds);
+      w.setFullScreen(true);
+    }
+  }
+  displaced = false;
+  console.log('[shell] TV window back on its screen', tv.label);
 }
 
 /** Windowed dev size: 1920×1080 scaled down to fit the work area, keeping 16:9. */
@@ -150,6 +209,9 @@ function createMain(): void {
     if (!FULLSCREEN && savedWindow()?.fullscreen) main?.setFullScreen(true);
   });
   for (const ev of ['moved', 'resized', 'enter-full-screen', 'leave-full-screen'] as const) main.on(ev as 'moved', saveWindow);
+  // Screens come and go (the panel switched off and on): keep the TV window on the TV's screen.
+  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(ev as 'display-added', () => setTimeout(followTvScreen, 1500));
+  main.once('ready-to-show', () => setTimeout(followTvScreen, 1000));
   main.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') {
       event.preventDefault();

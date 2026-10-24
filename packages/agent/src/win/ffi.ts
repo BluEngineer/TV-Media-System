@@ -17,6 +17,7 @@ export interface Win32 {
   BringWindowToTop: (hwnd: number) => boolean;
   ShowWindow: (hwnd: number, cmd: number) => boolean;
   IsIconic: (hwnd: number) => boolean;
+  IsZoomed: (hwnd: number) => boolean;
   IsWindow: (hwnd: number) => boolean;
   IsWindowVisible: (hwnd: number) => boolean;
   IsHungAppWindow: (hwnd: number) => boolean;
@@ -32,6 +33,8 @@ export interface Win32 {
   ReleaseDC: (hwnd: number, hdc: number) => number;
   MapVirtualKeyW: (code: number, type: number) => number;
   SetWindowPos: (hwnd: number, after: number, x: number, y: number, cx: number, cy: number, flags: number) => boolean;
+  GetSystemMetrics: (index: number) => number;
+  GetCursorPos: (pt: Buffer) => boolean;
   FindWindowW: (cls: string | null, title: string | null) => number;
   FindWindowExW: (parent: number, after: number, cls: string | null, title: string | null) => number;
   GetWindowLongPtrW: (hwnd: number, index: number) => number;
@@ -103,6 +106,7 @@ export function win(): Win32 | null {
       BringWindowToTop: f(user32, 'bool __stdcall BringWindowToTop(intptr_t hwnd)') as Win32['BringWindowToTop'],
       ShowWindow: f(user32, 'bool __stdcall ShowWindow(intptr_t hwnd, int cmd)') as Win32['ShowWindow'],
       IsIconic: f(user32, 'bool __stdcall IsIconic(intptr_t hwnd)') as Win32['IsIconic'],
+      IsZoomed: f(user32, 'bool __stdcall IsZoomed(intptr_t hwnd)') as Win32['IsZoomed'],
       IsWindow: f(user32, 'bool __stdcall IsWindow(intptr_t hwnd)') as Win32['IsWindow'],
       IsWindowVisible: f(user32, 'bool __stdcall IsWindowVisible(intptr_t hwnd)') as Win32['IsWindowVisible'],
       IsHungAppWindow: f(user32, 'bool __stdcall IsHungAppWindow(intptr_t hwnd)') as Win32['IsHungAppWindow'],
@@ -118,6 +122,8 @@ export function win(): Win32 | null {
       ReleaseDC: f(user32, 'int __stdcall ReleaseDC(intptr_t hwnd, intptr_t hdc)') as Win32['ReleaseDC'],
       MapVirtualKeyW: f(user32, 'uint32 __stdcall MapVirtualKeyW(uint32 code, uint32 type)') as Win32['MapVirtualKeyW'],
       SetWindowPos: f(user32, 'bool __stdcall SetWindowPos(intptr_t hwnd, intptr_t after, int x, int y, int cx, int cy, uint32 flags)') as Win32['SetWindowPos'],
+      GetCursorPos: f(user32, 'bool __stdcall GetCursorPos(void *pt)') as Win32['GetCursorPos'],
+      GetSystemMetrics: f(user32, 'int __stdcall GetSystemMetrics(int index)') as Win32['GetSystemMetrics'],
       FindWindowW: f(user32, 'intptr_t __stdcall FindWindowW(str16 cls, str16 title)') as Win32['FindWindowW'],
       FindWindowExW: f(user32, 'intptr_t __stdcall FindWindowExW(intptr_t parent, intptr_t after, str16 cls, str16 title)') as Win32['FindWindowExW'],
       GetWindowLongPtrW: f(user32, 'intptr_t __stdcall GetWindowLongPtrW(intptr_t hwnd, int index)') as Win32['GetWindowLongPtrW'],

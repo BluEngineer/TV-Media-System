@@ -4,7 +4,8 @@ import type { ClientMessage, NavAction, RemoteKey } from '@tvos/shared';
 import { normalizeHex } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import type { Principal } from '../auth';
-import { click, moveMouse, scroll, tapKey, typeText } from '../win/input';
+import { tapKey, typeText } from '../win/input';
+import { trackpadClick, trackpadMove, trackpadScroll } from '../win/windows';
 import { createLog } from '../log';
 import { mediaTarget, type MediaAction } from './mediatarget';
 
@@ -90,13 +91,15 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       typeText(String(msg.text).slice(0, 2000));
       return;
     case 'pointer.move':
-      moveMouse(Number(msg.dx) * ctx.config.get().pointer.speed, Number(msg.dy) * ctx.config.get().pointer.speed);
+      trackpadMove(ctx.shell.hwnd, Number(msg.dx) * ctx.config.get().pointer.speed, Number(msg.dy) * ctx.config.get().pointer.speed);
       return;
+    case 'pointer.gyro':
+      return ctx.decor.gyro(Number(msg.x), Number(msg.y));
     case 'pointer.click':
-      click(msg.button);
+      trackpadClick(ctx.shell.hwnd, msg.button);
       return;
     case 'pointer.scroll':
-      scroll(Number(msg.dy) || 0, Number(msg.dx) || 0);
+      trackpadScroll(ctx.shell.hwnd, Number(msg.dy) || 0, Number(msg.dx) || 0);
       return;
     case 'app.launch':
       return ctx.apps.launch(msg.appId, msg.action);

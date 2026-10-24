@@ -18,7 +18,8 @@
   const key = (k: RemoteKey) => () => client.send({ t: 'remote.key', key: k });
   const target = $derived(s.panel.input === 'game' ? s.audio.gameAudio : s.audio.output);
   const vol = $derived(s.audio.volumes[target]);
-  const tvOn = $derived(s.panel.power !== 'off');
+  // Only what the panel reports counts as on: "unknown" (not answering) offers Turn on.
+  const tvOn = $derived(s.panel.power === 'on');
   // The strip shows (and its button controls) what is playing; a paused video yields to playing music.
   const spotifyStrip = $derived(
     s.nowPlaying.title ? { title: s.nowPlaying.title, artist: s.nowPlaying.artist, playing: s.nowPlaying.playing, art: s.nowPlaying.artUrl, target: 'spotify' as const } : null,

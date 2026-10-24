@@ -30,6 +30,10 @@ export interface AppEntry {
   hero?: { eyebrow?: string; line?: string; primary?: string; secondary?: string };
   /** Alternative executable locations probed when `command` is missing. */
   candidates?: string[];
+  /** Extra environment for the app's process when the TV starts it (e.g. browser flags for a WebView2 app). */
+  env?: Record<string, string>;
+  /** Fill the TV when it opens: full screen, no border, on the TV's screen. */
+  fullscreen?: boolean;
 }
 
 export const DEFAULT_APPS: AppEntry[] = [
@@ -50,6 +54,11 @@ export const DEFAULT_APPS: AppEntry[] = [
     padKeys: true,
     keys: { playpause: 'space', back: 'escape' },
     artQuery: 'Stremio',
+    fullscreen: true,
+    // Stremio 5 is a WebView2 app: spatial navigation lets the arrow keys move between its
+    // links and buttons (OK clicks). Keeps Stremio's own autoplay flag, which this replaces.
+    // The local debugging port lets the agent improve D-pad navigation inside its page.
+    env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--autoplay-policy=no-user-gesture-required --enable-spatial-navigation --remote-debugging-port=9224' },
   },
   {
     id: 'youtube',

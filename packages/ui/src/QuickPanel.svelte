@@ -259,8 +259,8 @@
       <button
         class="off"
         tabindex={tv ? -1 : 0}
-        use:focusable={{ enabled: tv, group: 'qp-footer', onSelect: () => act({ t: 'power', on: s.panel.power === 'off' }) }}
-        onclick={() => act({ t: 'power', on: s.panel.power === 'off' })}>{s.panel.power === 'off' ? 'Turn on TV' : 'Turn off TV'}</button
+        use:focusable={{ enabled: tv, group: 'qp-footer', onSelect: () => act({ t: 'power', on: s.panel.power !== 'on' }) }}
+        onclick={() => act({ t: 'power', on: s.panel.power !== 'on' })}>{s.panel.power === 'on' ? 'Turn off TV' : 'Turn on TV'}</button
       >
     {/if}
   </footer>

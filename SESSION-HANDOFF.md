@@ -60,12 +60,12 @@ Bas tested the clip cache during his limit break: works.
 
 ### Later additions
 - `2865b63`: the screens can turn off when idle (`system.screensIdle` pauses background videos); F11 full screen, which child windows follow.
-- **Listen on this phone**, uncommitted at the time of writing:
+- **Listen on this phone** (in `1d655fd`):
   - `services/mirror.ts`, `TvosHelper.cs` loopback mode, `phone/src/lib/listen.ts`, a button on the Remote tab.
   - Verified with a test client: the stream arrives, and the room mutes and unmutes.
   - Bas verified it on their phone ("works amazingly"); the button moved to the More tab. Not built: Bluetooth "Headphones" output in the Quick panel (offered as a follow-up).
-- **Advanced Settings on the phone** (uncommitted): below 760px the sidebar becomes a top bar with scrolling section chips; forms stack, tables scroll sideways. More → Advanced settings already links there. Not checked on a real phone yet.
-- **Wallpaper Engine in Decor** (uncommitted):
+- **Advanced Settings on the phone** (in `1d655fd`): below 760px the sidebar becomes a top bar with scrolling section chips; forms stack, tables scroll sideways. More → Advanced settings already links there. Not checked on a real phone yet.
+- **Wallpaper Engine in Decor** (in `1d655fd`):
   - Scans workshop items, `myprojects` and the bundled `defaultprojects`. Video/web items are copied in as before. Scenes and presets become kind `engine`: `project` points at their project.json, and Wallpaper Engine draws them. Applications (.exe) are skipped.
   - On the TV, `Wallpaper.svelte` shows the preview image and sends `shell.engine {id}`. `services/wallpaperengine.ts` runs `wallpaper64.exe -control openWallpaper -file … -playInWindow "TVOS Decor"`, makes the window (class `WPEOverlappedWallpaper`) borderless and fits it to the TV's monitor. Then, every second, it raises it to the top of the normal windows and puts the TV window directly below it. The TV window keeps focus, so remote keys still end ambient mode.
   - Wallpaper Engine ignores topmost on its window (SetWindowPos reports success but WS_EX_TOPMOST never sticks), so the TV window loses topmost instead and gets it back on close. Switching reuses the same window, but Wallpaper Engine resizes it each time, which `pin()` corrects.
@@ -78,7 +78,7 @@ Bas tested the clip cache during his limit break: works.
     - Library cards have **New scene** (creates and saves a scene with that wallpaper).
   - Cleanup: the "Extra folder" pointed at `.data/test-fixtures/we` (an earlier test) and was cleared. The demo "Evening" playlist still names `we-111` (Slow Gradient, a fixture that had already gone from the library); resolve() skips it.
   - **Black bar at the top (fixed):** Wallpaper Engine draws into a child window (`WPEDesktopDX11Window`) that stayed at (8, 31), where its title bar used to end. `pin()` now also pins the first child window to the whole window; verified live on the TV.
-- **Widget layer** (uncommitted; needs a TV app restart for the main-process part):
+- **Widget layer** (in `1d655fd`):
   - `components/Widgets.svelte` draws the clock, weather and hint from a plain `WidgetSpec`; future widgets go there too.
   - Ambient draws it inline, except over a Wallpaper Engine wallpaper. Then it sends the spec through `bridge.widgets()` to a transparent, click-through, unfocusable, always-on-top window (`setWidgets()` in `main.ts`, page `/tv/?widgets=1` → `WidgetsApp.svelte`). That window sits above Wallpaper Engine's window; `main`'s focus handler calls `moveTop()` on it.
   - An older TV app without `widgets` in its preload keeps drawing them inline.
@@ -91,7 +91,41 @@ Bas tested the clip cache during his limit break: works.
   - The fallback shows the whole preview on a blurred copy.
   - Phone, remote and controller input (`decor.activity()` → `system.activity()`) counts as use. It resets Windows' screen-off timer with `SetThreadExecutionState(ES_DISPLAY_REQUIRED)` at most every 10 s and keeps `screensIdle` off.
   - Not verified end to end: that needs waiting out the screen-off time.
-- **Your pick in Decor** (uncommitted): `decor.chosenSceneId` overrides the rules until set back to Automatic (`decor.choose {sceneId|null}`). `pick()` returns `chosen`, and so does `state.decor.suggested`.
+- Everything above up to here was committed in `1d655fd`. After that (uncommitted):
+- **Tilt to move:**
+  - The phone sends `pointer.gyro {x, y}` (-1..1, smoothed, deadband, ~30 Hz) from `deviceorientation` (`phone/src/lib/gyro.ts`). It runs for the owner while ambient shows a scene with a Wallpaper Engine item, the app is visible and not on Touch.
+  - The middle is how the phone was held at start or on **Center**. On/off is per phone (localStorage `tvos.gyro`).
+  - The agent moves the cursor there over the TV with absolute `SendInput` (`moveMouseTo`), only while the Wallpaper Engine window exists. It doesn't count as activity.
+  - Chrome gives the sensor only on https (`isSecureContext`), so it works from the Tailscale app, not on the http Wi-Fi address; the card says so.
+  - Verified: cursor lands on the right TV pixels (centre, corners, clamped) and is untouched without a wallpaper; the card renders. Not verified with a real phone tilting.
+  - On a plain-http page the API doesn't exist (`window.DeviceOrientationEvent` undefined). The first version threw there, so the switch "did nothing". Now the switch shows "unavailable" with the chrome://flags steps for that exact origin. While running, the card says whether sensor data arrives ("Waiting for the phone's tilt sensor…").
+  - Bas's phone uses `http://192.168.2.72:8420`, and Tailscale isn't installed on this PC. So tilt needs the Chrome flag "Insecure origins treated as secure" (which also gives Listen its low-latency AudioWorklet), or Tailscale.
+- **Real TV power state:** `PanelService.pollPower()` reads the power query (0x11, which normally answers in standby) plus the screen-off flag (0xF9) every 3 s.
+  - Two unanswered reads, or the MDC link dropping, make power `unknown` instead of keeping the last value.
+  - STATUS (volume/mute/input) is only polled while powered.
+  - The phone's power button, the Quick panel and the phone header treat anything but `on` as off ("Turn on TV"; "TV not answering" for unknown).
+  - Verified by blanking the screen with raw 0xF9 behind the agent's back: the state followed within the poll interval both ways.
+  - **Not verified:** real standby from the TV's own remote (does the PH55 answer 0x11 in standby, or go unknown?). Either way the button offers Turn on.
+- **Stremio on the TV:**
+  - Cause 1: when the panel goes fully off, its HDMI screen (DISPLAY5, "SAM0D82 SyncMaster") disappears. Windows moved the TV window to the Verbatim MT14 (DISPLAY3) and nothing moved it back.
+  - Now `followTvScreen()` in the shell's `main.ts` runs on display add/remove/change. It finds the TV's screen by the saved monitor name (`display` in `tv-window.json`, else the saved spot), doesn't save positions while displaced, and moves back (full screen again, children too).
+  - Cause 2: Resume/Continue Watching opened `stremio://` links through Explorer, and nothing brought Stremio forward, so it stayed behind the always-on-top TV window. Now `openInApp()` runs the app's executable with the link (as the protocol handler does) and then `bringToTv()`.
+  - `bringToTv()` drops the TV window's topmost, raises the app and focuses it. For `fullscreen` apps (Stremio) it also makes the app borderless over the TV's monitor, like Stremio's own full screen.
+  - D-pad: Stremio 5 is WebView2 (`stremio-shell-ng`). It's started with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--autoplay-policy=no-user-gesture-required --enable-spatial-navigation` (its own autoplay flag kept), so the arrow keys move between links and buttons and OK clicks. This only applies when the TV starts Stremio fresh.
+  - New `AppEntry.env` and `AppEntry.fullscreen` fields; `apps.entry()` fills these two from the built-in defaults for apps saved before they existed.
+  - Verified after Bas restarted everything: the TV app is back on the Samsung; Stremio opens full screen in front (tile and Resume).
+  - **Stremio D-pad (`services/stremionav.ts`):** Chromium's spatial navigation alone couldn't reach the sidebar (Stremio marks its tabs `tabindex=-1`), and "up" crept in small scroll steps (it ignores elements out of view).
+    - Stremio now also gets `--remote-debugging-port=9224` (localhost only). `StremioNav` attaches over CDP (`Page.enable`, `addScriptToEvaluateOnNewDocument`, plus a re-apply every 5 s, which is a no-op for the same version) and injects a versioned script.
+    - The script does nearest-in-direction focus over all links, buttons and `[tabindex]` elements (innermost only), including off-screen ones. It penalises much smaller/larger targets (posters over "See All" links and a card's small extra button) and keeps the focus centred with a white outline.
+    - Enter clicks div buttons. Escape (the remote's Back) does `history.back()` unless a menu/dialog is open, a text field has focus, or it's already on the Board. In the player the arrows are left to Stremio.
+    - Verified via CDP key events: first press lands on the first poster; left/right go card by card; up/down row by row; left from the first poster reaches the sidebar; OK opens; Back returns.
+- **Trackpad on a multi-screen PC:** the phone's trackpad moved the real cursor wherever it was (Bas's was on the Verbatim), so it seemed broken and taps clicked on another screen.
+  - `trackpadMove`/`trackpadClick`/`trackpadScroll` in `win/windows.ts`: the first move brings the cursor to the TV's centre, moves are pulled back inside the TV's edges, and taps/scrolls only act while it's on the TV.
+  - Verified with a cursor trace: warp to (-960, 1046), a huge left move stops at x=-1920.
+- **Pinning faster:** the window is pinned the moment it exists (not when the open command returns), then every 50 ms for 3 s and 4× a second after that, and every child window gets pinned.
+  - Measured: on the TV within ~0.35 s of appearing (when its render child exists), steady for 12 s.
+  - Bas saw the black bar once more before this change; it hasn't been reproduced since.
+- **Your pick in Decor** (in `1d655fd`): `decor.chosenSceneId` overrides the rules until set back to Automatic (`decor.choose {sceneId|null}`). `pick()` returns `chosen`, and so does `state.decor.suggested`.
   - TV Decor tab: OK on a card chooses (it doesn't start); an "Automatic" card goes back to the rules; Start decor plays the pick. The phone's More card chips choose too, and Decor Studio's Scenes tab has Make my pick / Back to rules.
   - Verified on a browser copy of the TV page and through the agent.
 

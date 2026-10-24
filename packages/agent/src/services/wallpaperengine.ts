@@ -10,6 +10,8 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { win, type Win32 } from '../win/ffi';
+import { moveMouseTo } from '../win/input';
+import { monitorRect, physical, rectOf, type Rect } from '../win/windows';
 
 const log = createLog('wallpaper-engine');
 
@@ -32,31 +34,6 @@ const SWP_NOZORDER = 0x4;
 const SWP_NOACTIVATE = 0x10;
 const SWP_FRAMECHANGED = 0x20;
 const SWP_SHOWWINDOW = 0x40;
-const MONITOR_DEFAULTTONEAREST = 2;
-const DPI_PER_MONITOR_AWARE_V2 = -4;
-
-interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** Runs `fn` with physical-pixel coordinates (the TV and the laptop screen use different scaling). */
-function physical<T>(w: Win32, fn: () => T): T {
-  const prev = w.SetThreadDpiAwarenessContext?.(DPI_PER_MONITOR_AWARE_V2) ?? 0;
-  try {
-    return fn();
-  } finally {
-    if (prev) w.SetThreadDpiAwarenessContext?.(prev);
-  }
-}
-
-function rectOf(w: Win32, hwnd: number): Rect {
-  const r = Buffer.alloc(16);
-  w.GetWindowRect(hwnd, r);
-  return { x: r.readInt32LE(0), y: r.readInt32LE(4), w: r.readInt32LE(8) - r.readInt32LE(0), h: r.readInt32LE(12) - r.readInt32LE(4) };
-}
 
 function run(exe: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) =>
@@ -71,6 +48,7 @@ export class WallpaperEngineWindow {
   private shown: string | null = null;
   private hwnd = 0;
   private timer: NodeJS.Timeout | undefined;
+  private burstTimer: NodeJS.Timeout | undefined;
   /** Latest request; a burst of requests ends in one open or close, never a backlog. */
   private want: string | null = null;
   private working = false;
@@ -100,6 +78,18 @@ export class WallpaperEngineWindow {
     }
   }
 
+  /** Phone tilt (-1..1 from the middle): puts the cursor over the wallpaper there, as mouse input. Only while one shows. */
+  pointAt(nx: number, ny: number): void {
+    const w = win();
+    if (!w || !this.hwnd || !Number.isFinite(nx) || !Number.isFinite(ny) || !w.IsWindow(this.hwnd)) return;
+    const c = (v: number) => Math.max(-1, Math.min(1, v));
+    physical(w, () => {
+      const tv = this.tvRect(w);
+      if (!tv) return;
+      moveMouseTo(tv.x + tv.w / 2 + c(nx) * (tv.w / 2 - 1), tv.y + tv.h / 2 + c(ny) * (tv.h / 2 - 1));
+    });
+  }
+
   /** Closes a window left over from an earlier agent run. */
   cleanup(): void {
     const w = win();
@@ -109,6 +99,7 @@ export class WallpaperEngineWindow {
   /** On shutdown: close right away (no queue). */
   closeNow(): void {
     clearInterval(this.timer);
+    clearInterval(this.burstTimer);
     const w = win();
     const exe = this.exe();
     if (!w || !exe || !w.FindWindowW(WINDOW_CLASS, WINDOW_NAME)) return;
@@ -135,24 +126,44 @@ export class WallpaperEngineWindow {
     }
     if (project === this.shown && this.hwnd && w.IsWindow(this.hwnd)) return;
     await this.ensureRunning(exe);
-    await run(exe, ['-control', 'openWallpaper', '-file', project, '-playInWindow', WINDOW_NAME, '-width', String(tv.w), '-height', String(tv.h)]);
+    // The window first appears framed on the main screen: pin it the moment it exists, not
+    // when the command returns (~0.3 s later).
+    let failed: unknown = null;
+    const opening = run(exe, ['-control', 'openWallpaper', '-file', project, '-playInWindow', WINDOW_NAME, '-width', String(tv.w), '-height', String(tv.h)]).catch((e) => {
+      failed = e;
+    });
     const t0 = Date.now();
     let hwnd = 0;
-    while (!(hwnd = w.FindWindowW(WINDOW_CLASS, WINDOW_NAME)) && Date.now() - t0 < 10_000) await sleep(100);
+    while (!(hwnd = w.FindWindowW(WINDOW_CLASS, WINDOW_NAME)) && !failed && Date.now() - t0 < 10_000) await sleep(20);
     if (!hwnd) {
+      if (failed) throw failed;
       log.warn('Wallpaper Engine did not open its window', { project });
       return;
     }
     this.hwnd = hwnd;
     this.shown = project;
     this.pin();
-    this.timer ??= setInterval(() => this.pin(), 1000);
+    this.burst();
+    this.timer ??= setInterval(() => this.pin(), 250);
+    await opening;
     log.info('Showing Wallpaper Engine wallpaper', { project, ms: Date.now() - t0 });
+  }
+
+  /** While a wallpaper loads, Wallpaper Engine moves and resizes its windows a few times: pin every 50 ms for 3 s. */
+  private burst(): void {
+    clearInterval(this.burstTimer);
+    const until = Date.now() + 3000;
+    this.burstTimer = setInterval(() => {
+      if (Date.now() < until) return this.pin();
+      clearInterval(this.burstTimer);
+      this.burstTimer = undefined;
+    }, 50);
   }
 
   private async close(): Promise<void> {
     clearInterval(this.timer);
-    this.timer = undefined;
+    clearInterval(this.burstTimer);
+    this.timer = this.burstTimer = undefined;
     const w = win();
     const exe = this.exe();
     const open = !!w?.FindWindowW(WINDOW_CLASS, WINDOW_NAME);
@@ -185,19 +196,14 @@ export class WallpaperEngineWindow {
   /** The monitor the TV window is on. */
   private tvRect(w: Win32): Rect | null {
     const tv = this.ctx.shell.hwnd;
-    if (!tv || !w.IsWindow(tv)) return null;
-    const info = Buffer.alloc(40);
-    info.writeUInt32LE(40, 0);
-    if (!w.GetMonitorInfoW(w.MonitorFromWindow(tv, MONITOR_DEFAULTTONEAREST), info)) return null;
-    const x = info.readInt32LE(4);
-    const y = info.readInt32LE(8);
-    return { x, y, w: info.readInt32LE(12) - x, h: info.readInt32LE(16) - y };
+    return tv && w.IsWindow(tv) ? monitorRect(w, tv) : null;
   }
 
   /**
    * Keeps the window borderless, over the TV's whole monitor, with the TV window right
-   * below it. Runs every second: Wallpaper Engine resizes the window when the wallpaper
-   * changes, and the TV window goes back on top whenever it is focused.
+   * below it. Runs 4× a second (every 50 ms while a wallpaper loads): Wallpaper Engine
+   * moves and resizes its windows when a wallpaper loads, and the TV window goes back on
+   * top whenever it is focused.
    */
   private pin(): void {
     const w = win();
@@ -206,7 +212,8 @@ export class WallpaperEngineWindow {
     if (!w.IsWindow(hwnd)) {
       // Closed from Wallpaper Engine's side (or it quit).
       clearInterval(this.timer);
-      this.timer = undefined;
+      clearInterval(this.burstTimer);
+      this.timer = this.burstTimer = undefined;
       this.hwnd = 0;
       this.shown = null;
       this.restoreTv(w);
@@ -233,9 +240,8 @@ export class WallpaperEngineWindow {
         w.SetWindowPos(hwnd, 0, tv.x, tv.y, tv.w, tv.h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW | flags);
       }
       // It draws into a child window that it keeps where its title bar used to end (8 px in,
-      // 31 px down), which left a black bar at the top: pin that to the whole window too.
-      const child = w.FindWindowExW(hwnd, 0, null, null);
-      if (child) {
+      // 31 px down), which left a black bar at the top: pin every child to the whole window.
+      for (let child = w.FindWindowExW(hwnd, 0, null, null); child; child = w.FindWindowExW(hwnd, child, null, null)) {
         const c = rectOf(w, child);
         if (c.x !== tv.x || c.y !== tv.y || c.w !== tv.w || c.h !== tv.h) w.SetWindowPos(child, 0, 0, 0, tv.w, tv.h, SWP_NOZORDER | SWP_NOACTIVATE);
       }

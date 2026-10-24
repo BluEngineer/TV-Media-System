@@ -16,6 +16,8 @@ export type ClientMessage =
   | { t: 'remote.key'; key: RemoteKey; id?: number }
   | { t: 'remote.text'; text: string; id?: number }
   | { t: 'pointer.move'; dx: number; dy: number }
+  /** Phone tilt, -1..1 from the middle of the TV: moves the cursor over a Wallpaper Engine wallpaper (owner). */
+  | { t: 'pointer.gyro'; x: number; y: number }
   | { t: 'pointer.click'; button: 'left' | 'right' | 'middle' }
   | { t: 'pointer.scroll'; dy: number; dx?: number }
   | { t: 'app.launch'; appId: string; action?: string; id?: number }

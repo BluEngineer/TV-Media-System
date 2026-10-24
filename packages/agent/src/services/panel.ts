@@ -15,6 +15,8 @@ const log = createLog('panel');
 
 /** For commands the panel confirms slowly: the PH55 acks an input switch after ~5.5 s. */
 const SLOW_MS = 10_000;
+/** How often the panel's power is read (the TV's own remote should show up within seconds). */
+const POWER_POLL_MS = 3000;
 /** After power-on the PH55 drops the connection and needs up to a minute before it answers again. */
 const BOOT_MS = 90_000;
 
@@ -28,6 +30,10 @@ export class PanelService {
   private client: MdcClient | null = null;
   private mock: MockPanelServer | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
+  /** Power is read every few seconds on its own, so the TV's own remote shows up quickly. */
+  private powerTimer: NodeJS.Timeout | null = null;
+  private powerPolling = false;
+  private powerMisses = 0;
   private fallbackTimer: NodeJS.Timeout | null = null;
   private night: NightColor | null = null;
   private lastMdcKey = '';
@@ -66,6 +72,7 @@ export class PanelService {
     this.client?.stop();
     void this.mock?.close();
     if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.powerTimer) clearInterval(this.powerTimer);
   }
 
   private syncPresetSummaries(): void {
@@ -85,6 +92,7 @@ export class PanelService {
       this.mock = null;
     }
     if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.powerTimer) clearInterval(this.powerTimer);
 
     let host = cfg.host;
     let port = cfg.port;
@@ -136,15 +144,20 @@ export class PanelService {
     await this.applyColor().catch(() => undefined);
     const pollMs = Math.max(3, this.ctx.config.get().mdc.pollSec) * 1000;
     this.pollTimer = setInterval(() => void this.poll(), pollMs);
+    if (this.powerTimer) clearInterval(this.powerTimer);
+    this.powerTimer = setInterval(() => void this.pollPower(), POWER_POLL_MS);
     this.ctx.health?.resolve('mdc');
   }
 
   private onOffline(): void {
     log.warn('Panel offline');
     if (this.pollTimer) clearInterval(this.pollTimer);
-    this.pollTimer = null;
+    if (this.powerTimer) clearInterval(this.powerTimer);
+    this.pollTimer = this.powerTimer = null;
     this.ctx.hub.update((s) => {
       s.panel.online = false;
+      // Not answering: it may have been switched off at the wall or with its own remote.
+      s.panel.power = 'unknown';
     });
     this.applyFallback();
   }
@@ -188,7 +201,7 @@ export class PanelService {
   /** Reads everything we display back from the panel so the UI reflects reality. */
   async readBack(): Promise<void> {
     const status = await this.tryGet(CMD.STATUS);
-    const power = status ? await this.readPower(status) : null;
+    const power = await this.readPower();
     const video = await this.tryGet(CMD.VIDEO);
     // Some inputs refuse VIDEO (the PH55's HDMI input does); RGB and SHARPNESS carry the same values.
     const rgb = video ? null : await this.tryGet(CMD.RGB);
@@ -260,20 +273,52 @@ export class PanelService {
     }
   }
 
-  /** Reads the screen-off flag (MDC 0xF9) and folds it into the power shown to the user. */
-  private async readPower(status: number[]): Promise<PowerState> {
-    this.powered = status[0] === 1;
+  /**
+   * Asks the panel whether it's on, with the power query (0x11), which also answers in
+   * standby (STATUS may not), and folds in the screen-off flag (0xF9): "TV off" can be either.
+   * Null when the panel doesn't answer.
+   */
+  private async readPower(): Promise<PowerState | null> {
+    const pw = await this.tryGet(CMD.POWER);
+    if (!pw) return null;
+    this.powered = pw[0] === 1;
     const screen = this.powered ? await this.tryGet(CMD.PANEL) : null;
     if (screen) this.screenOff = screen[0] === 1;
     return this.powered && !this.screenOff ? 'on' : 'off';
   }
 
+  /**
+   * Every few seconds: the panel's real power, so switching it off or on with its own remote
+   * (or its button) shows on the phone and TV within seconds. Two unanswered reads in a row
+   * make it "unknown" rather than keeping the last state.
+   */
+  private async pollPower(): Promise<void> {
+    if (this.powerPolling) return;
+    this.powerPolling = true;
+    try {
+      let power = await this.readPower();
+      if (power === null) {
+        if (++this.powerMisses < 2) return;
+        power = 'unknown';
+      } else this.powerMisses = 0;
+      const was = this.ctx.hub.s.panel.power;
+      if (power === was) return;
+      log.info('Panel power changed', { from: was, to: power });
+      const next = power;
+      this.ctx.hub.update((s) => {
+        s.panel.power = next;
+      });
+    } finally {
+      this.powerPolling = false;
+    }
+  }
+
+  /** Volume, mute and input (power has its own, faster poll). Skipped in standby, where STATUS may not answer. */
   private async poll(): Promise<void> {
+    if (!this.powered) return;
     const status = await this.tryGet(CMD.STATUS);
     if (!status) return;
-    const power = await this.readPower(status);
     this.ctx.hub.update((s) => {
-      s.panel.power = power;
       s.panel.volume = status[1];
       s.panel.mute = status[2] === 1;
       s.panel.inputRaw = status[3];

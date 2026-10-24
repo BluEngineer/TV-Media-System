@@ -23,6 +23,12 @@ const MOUSEEVENTF_MIDDLEDOWN = 0x0020;
 const MOUSEEVENTF_MIDDLEUP = 0x0040;
 const MOUSEEVENTF_WHEEL = 0x0800;
 const MOUSEEVENTF_HWHEEL = 0x1000;
+const MOUSEEVENTF_VIRTUALDESK = 0x4000;
+const MOUSEEVENTF_ABSOLUTE = 0x8000;
+const SM_XVIRTUALSCREEN = 76;
+const SM_YVIRTUALSCREEN = 77;
+const SM_CXVIRTUALSCREEN = 78;
+const SM_CYVIRTUALSCREEN = 79;
 
 export const VK: Record<string, number> = {
   backspace: 0x08,
@@ -130,6 +136,19 @@ export function moveMouse(dx: number, dy: number): boolean {
   if (!ix && !iy) return true;
   const buf = Buffer.alloc(INPUT_SIZE);
   mouseInput(buf, 0, ix, iy, 0, MOUSEEVENTF_MOVE);
+  return send(buf, 1);
+}
+
+/** Puts the cursor at a screen point (physical pixels when the caller is DPI-aware), as real mouse input. */
+export function moveMouseTo(x: number, y: number): boolean {
+  const w = win();
+  if (!w) return false;
+  const vx = w.GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const vy = w.GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const vw = Math.max(2, w.GetSystemMetrics(SM_CXVIRTUALSCREEN));
+  const vh = Math.max(2, w.GetSystemMetrics(SM_CYVIRTUALSCREEN));
+  const buf = Buffer.alloc(INPUT_SIZE);
+  mouseInput(buf, 0, Math.round(((x - vx) * 65535) / (vw - 1)), Math.round(((y - vy) * 65535) / (vh - 1)), 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK);
   return send(buf, 1);
 }
 

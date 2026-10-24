@@ -1,12 +1,13 @@
 <script lang="ts">
   // Phone remote PWA (§5.19): Remote, Touch (trackpad + keyboard), Quick, Apps, More.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { applyAccent, createClient, Icon, Pairing, QuickPanel } from '@tvos/ui';
   import Remote from './screens/Remote.svelte';
   import Touch from './screens/Touch.svelte';
   import Apps from './screens/Apps.svelte';
   import More from './screens/More.svelte';
   import { initAppMode } from './lib/appmode';
+  import { gyro, syncGyro } from './lib/gyro';
 
   type Route = 'remote' | 'touch' | 'quick' | 'apps' | 'more';
 
@@ -131,6 +132,20 @@
   });
 
   const guest = $derived($me?.role === 'guest');
+
+  // Tilt to move (owner): while ambient mode shows a Wallpaper Engine scene, with the app in
+  // front and not on the trackpad (Touch), which moves the same cursor.
+  let visible = $state(document.visibilityState === 'visible');
+  document.addEventListener('visibilitychange', () => (visible = document.visibilityState === 'visible'));
+  const gyroWanted = $derived(
+    !guest && $status === 'open' && visible && route !== 'touch' && !!$st?.decor.active && !!$st.decor.scene?.items.some((i) => i.wallpaper.kind === 'engine'),
+  );
+  $effect(() => {
+    const wanted = gyroWanted;
+    void $gyro.enabled;
+    untrack(() => syncGyro(client, wanted));
+  });
+
   const tabs = $derived(
     [
       { id: 'remote' as Route, name: 'Remote', icon: 'remote' },
@@ -172,7 +187,7 @@
         <span class="name">{s.system.name}</span>
         {#if guest}<span class="badge">Guest</span>{/if}
       </div>
-      <span class="sub">{s.panel.power === 'off' ? 'TV off' : s.foreground.launcher ? 'Home' : (s.apps.find((a) => a.id === s.foreground.appId)?.name ?? s.foreground.title ?? '')}</span>
+      <span class="sub">{s.panel.power === 'off' ? 'TV off' : s.panel.power === 'unknown' ? 'TV not answering' : s.foreground.launcher ? 'Home' : (s.apps.find((a) => a.id === s.foreground.appId)?.name ?? s.foreground.title ?? '')}</span>
     </header>
 
     {#if s.system.notice}<div class="notice">{s.system.notice}</div>{/if}

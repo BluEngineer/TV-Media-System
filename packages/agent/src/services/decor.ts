@@ -139,6 +139,11 @@ export class DecorService {
     this.engine.closeNow();
   }
 
+  /** Phone tilt (-1..1): moves the cursor over the Wallpaper Engine wallpaper while one shows. */
+  gyro(x: number, y: number): void {
+    if (this.ctx.hub.s.decor.active) this.engine.pointAt(x, y);
+  }
+
   /** The TV reached a Wallpaper Engine wallpaper in the running scene (null: it moved on). */
   showEngine(id: string | null): void {
     const project = id && this.ctx.hub.s.decor.active ? this.library.engineProject(id) : null;

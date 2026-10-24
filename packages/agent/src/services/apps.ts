@@ -8,7 +8,8 @@ import { DEFAULT_APPS, DEFAULT_HERO, type AppEntry, type AppTile } from '@tvos/s
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { resolveCommand, expandEnv } from '../win/tools';
-import { closeWindow, findWindow, focusWindow, topLevelWindows } from '../win/windows';
+import { bringToTv, closeWindow, findWindow, focusWindow, topLevelWindows } from '../win/windows';
+import { StremioNav } from './stremionav';
 
 const log = createLog('apps');
 
@@ -21,6 +22,7 @@ export class AppService {
   private resolved = new Map<string, string | null>();
   private launched = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
+  private readonly stremioNav = new StremioNav();
 
   constructor(private ctx: Ctx) {}
 
@@ -33,10 +35,12 @@ export class AppService {
     });
     this.timer = setInterval(() => this.refreshRunning(), 4000);
     this.ctx.foreground.on('change', (_w, prev) => this.onForegroundChange(prev));
+    this.stremioNav.start();
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    this.stremioNav.stop();
   }
 
   /** First run: all defaults. Later: defaults added in an update appear once; ones the owner removed stay removed. */
@@ -94,7 +98,11 @@ export class AppService {
   }
 
   entry(id: string): AppEntry | undefined {
-    return this.ctx.appsStore.get().find((a) => a.id === id) ?? PSEUDO.find((a) => a.id === id);
+    const saved = this.ctx.appsStore.get().find((a) => a.id === id);
+    if (!saved) return PSEUDO.find((a) => a.id === id);
+    // Launch behaviour added later (window, environment) still applies to apps saved before it.
+    const d = DEFAULT_APPS.find((a) => a.id === id);
+    return d ? { ...saved, env: saved.env ?? d.env, fullscreen: saved.fullscreen ?? d.fullscreen } : saved;
   }
 
   appIdForExe(exeName: string): string | null {
@@ -192,7 +200,7 @@ export class AppService {
           const item = wanted ? cw.find((i) => i.id === wanted) : cw[0];
           if (item?.deepLink) {
             if (!this.executable(app)) throw new Error('Stremio is not installed');
-            return this.openUri(item.deepLink);
+            return this.openInApp(app, item.deepLink);
           }
         }
         if (app.id === 'moonlight' && action === 'secondary') {
@@ -238,7 +246,7 @@ export class AppService {
     // Already running: just bring it forward.
     const existing = findWindow({ exeNames: app.processNames, pids: this.launched.has(app.id) ? [this.launched.get(app.id)!] : [] });
     if (existing) {
-      focusWindow(existing.hwnd);
+      this.show(app, existing.hwnd);
       // Windows sometimes hands focus back (e.g. to a window that was just created); try once more.
       setTimeout(() => {
         if (this.ctx.foreground.current?.hwnd !== existing.hwnd) focusWindow(existing.hwnd);
@@ -248,24 +256,54 @@ export class AppService {
     if (exe.startsWith('shell:')) {
       spawn('explorer.exe', [exe], { detached: true, stdio: 'ignore' }).unref();
     } else {
-      const child = spawn(exe, (app.args ?? []).map(expandEnv), { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
+      const child = spawn(exe, (app.args ?? []).map(expandEnv), { cwd: path.dirname(exe), detached: true, stdio: 'ignore', env: this.envFor(app) });
       child.on('error', (e) => log.error('Launch failed', { id: app.id, error: errMsg(e) }));
       if (child.pid) this.launched.set(app.id, child.pid);
       child.on('exit', () => this.onAppExit(app.id));
       child.unref();
     }
-    // Wait for its window, then focus it (launchers like Spotify spawn other processes).
+    await this.showWhenOpen(app);
+  }
+
+  /** The process environment for an app (its `env`, e.g. browser flags). */
+  private envFor(app: AppEntry): NodeJS.ProcessEnv {
+    return { ...process.env, ...Object.fromEntries(Object.entries(app.env ?? {}).map(([k, v]) => [k, expandEnv(v)])) };
+  }
+
+  /** In front of the TV window, and full screen on the TV for apps that should fill it. */
+  private show(app: AppEntry, hwnd: number): void {
+    bringToTv(hwnd, this.ctx.shell.hwnd, !!app.fullscreen);
+    if (app.id === 'stremio') void this.stremioNav.ensure();
+  }
+
+  /** Waits for the app's window (launchers like Spotify spawn other processes), then shows it. */
+  private async showWhenOpen(app: AppEntry): Promise<void> {
     const until = Date.now() + 20_000;
     while (Date.now() < until) {
       await sleep(300);
       const w = findWindow({ exeNames: app.processNames, pids: this.launched.has(app.id) ? [this.launched.get(app.id)!] : [] });
       if (w) {
-        focusWindow(w.hwnd);
+        this.show(app, w.hwnd);
         setTimeout(() => focusWindow(w.hwnd), 600); // some apps steal focus back to a splash
         return;
       }
     }
     log.warn('App window did not appear', { id: app.id });
+  }
+
+  /**
+   * A deep link (stremio://…) handed straight to the app's executable, the way Windows would,
+   * but with the app's environment, and its window brought in front afterwards (through
+   * Explorer it opened behind the TV window).
+   */
+  private async openInApp(app: AppEntry, uri: string): Promise<void> {
+    const exe = this.executable(app);
+    if (!exe || exe.startsWith('shell:')) return this.openUri(uri);
+    log.info('Open in app', { id: app.id, uri });
+    const child = spawn(exe, [uri], { cwd: path.dirname(exe), detached: true, stdio: 'ignore', env: this.envFor(app) });
+    child.on('error', (e) => log.error('Launch failed', { id: app.id, error: errMsg(e) }));
+    child.unref();
+    await this.showWhenOpen(app);
   }
 
   openUri(uri: string): void {

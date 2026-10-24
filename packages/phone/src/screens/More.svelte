@@ -5,6 +5,7 @@
   import { AccentPicker, Icon, type AgentClient } from '@tvos/ui';
   import { buzz } from '../lib/press';
   import { listen, setSilence, startListening, stopListening } from '../lib/listen';
+  import { gyro, recenterGyro, setGyroEnabled } from '../lib/gyro';
   import DecorSettings from '../components/DecorSettings.svelte';
   import { canInstall, fullscreenInBrowser, install, installed, setFullscreenInBrowser } from '../lib/appmode';
 
@@ -240,6 +241,22 @@
           <button class="pbtn" onclick={() => act({ t: 'decor.next' })}>Next wallpaper</button>
           <button class="pbtn primary" onclick={() => act({ t: 'decor.stop' })}>Stop decor</button>
         </div>
+        {#if s.decor.scene?.items.some((i) => i.wallpaper.kind === 'engine')}
+          <!-- Tilt to move: the phone's tilt moves the cursor over a Wallpaper Engine wallpaper (parallax, mouse effects). -->
+          <div class="chips two">
+            <button class="pbtn" class:on={$gyro.enabled && !$gyro.problem} disabled={!!$gyro.problem} onclick={() => setGyroEnabled(!$gyro.enabled)}>
+              {$gyro.problem ? 'Tilt to move: unavailable' : $gyro.enabled ? 'Tilt to move: on' : 'Tilt to move: off'}
+            </button>
+            <button class="pbtn" disabled={!$gyro.sensing} onclick={recenterGyro}>Center</button>
+          </div>
+          {#if $gyro.problem}
+            <p class="line muted small">{$gyro.problem}</p>
+          {:else if $gyro.active && $gyro.sensing}
+            <p class="line muted small">Tilt the phone to move the wallpaper; Center makes the way you hold it now the middle. Paused on the Touch tab.</p>
+          {:else if $gyro.active}
+            <p class="line muted small">Waiting for the phone's tilt sensor… If this stays, the browser isn't giving this page sensor data.</p>
+          {/if}
+        {/if}
       {:else}
         <p class="line muted small">
           {s.decor.suggested?.chosen ? 'Your pick' : 'Now it would show'}: “{s.decor.suggested?.sceneName ?? '—'}”{s.decor.suggested?.rule ? ` (rule: ${s.decor.suggested.rule})` : ''}. {s.decor.idle.enabled
