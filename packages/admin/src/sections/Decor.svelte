@@ -70,7 +70,7 @@
   let folderName = $state('');
   let folderRoot = $state(0);
   let folderPath = $state('');
-  let we = $state<{ path: string; title: string; type: string; supported: boolean; imported: boolean }[] | null>(null);
+  let we = $state<{ path: string; title: string; type: string; mode: 'copy' | 'engine' | null; supported: boolean; imported: boolean; hidden: boolean; bundled: boolean }[] | null>(null);
   let weSel = $state<Record<string, boolean>>({});
 
   async function upload(e: Event): Promise<void> {
@@ -120,7 +120,8 @@
   }
 
   async function remove(w: Wallpaper): Promise<void> {
-    if (!confirm(`Delete “${w.name}”?`)) return;
+    const msg = w.kind === 'engine' ? `Remove “${w.name}” from the library? It stays in Wallpaper Engine; add it again under Wallpaper Engine below.` : `Delete “${w.name}”?`;
+    if (!confirm(msg)) return;
     await client.api(`/api/decor/wallpapers/${encodeURIComponent(w.id)}`, { method: 'DELETE' });
     await reloadWallpapers();
   }
@@ -167,6 +168,16 @@
     const p: Playlist = { id: uid('pl'), name: 'New playlist', items: [], shuffle: false };
     cfg.playlists.push(p);
     plSel = p.id;
+  }
+
+  /** One click from a library wallpaper to a scene that plays it. */
+  async function sceneFrom(w: Wallpaper): Promise<void> {
+    if (!cfg) return;
+    const x: Scene = { id: uid('scene'), name: w.name, playlistId: null, wallpaperId: w.id, presetId: null, clock: w.kind === 'engine' ? 'none' : 'small', weather: w.kind !== 'engine' };
+    cfg.scenes.push(x);
+    scSel = x.id;
+    tab = 'scenes';
+    await save();
   }
 
   function addScene(): void {
@@ -254,18 +265,22 @@
     {#if tab === 'wallpapers'}
       <div class="panel">
         <div class="panel-head"><h2>Library</h2><span class="hint">{wallpapers.length} wallpapers</span></div>
+        <p class="hint">Your Wallpaper Engine subscriptions appear here by themselves (marked WE). Use <strong>New scene</strong> on any wallpaper to play it, or add it to a playlist.</p>
         <div class="wgrid">
           {#each wallpapers as w (w.id)}
             <div class="wcard">
               <div class="wthumb" style:background={preview(w)}>
-                <span class="pill">{w.kind}{w.source === 'wallpaper-engine' ? ' · WE' : ''}</span>
+                <span class="pill">{w.kind === 'engine' ? 'scene' : w.kind}{w.source === 'wallpaper-engine' ? ' · WE' : ''}</span>
               </div>
               {#if w.kind === 'builtin'}
                 <span class="wname">{w.name}</span>
               {:else}
                 <input class="wname-in" value={w.name} onchange={(e) => rename(w, (e.target as HTMLInputElement).value)} aria-label="Name" />
-                <button class="abtn danger mini" onclick={() => remove(w)}>Delete</button>
               {/if}
+              <div class="row">
+                <button class="abtn mini" onclick={() => sceneFrom(w)}>New scene</button>
+                {#if w.kind !== 'builtin'}<button class="abtn danger mini" onclick={() => remove(w)}>{w.kind === 'engine' ? 'Remove' : 'Delete'}</button>{/if}
+              </div>
             </div>
           {/each}
         </div>
@@ -305,6 +320,9 @@
           <h2>Wallpaper Engine</h2>
           <div class="row">
             <button class="abtn" disabled={busy} onclick={scanWe}>{we ? 'Rescan' : 'Find Wallpaper Engine wallpapers'}</button>
+            {#if we?.some((c) => c.supported && !c.imported)}
+              <button class="abtn" disabled={busy} onclick={() => (weSel = Object.fromEntries(we!.filter((c) => c.supported && !c.imported).map((c) => [c.path, true])))}>Select all new</button>
+            {/if}
             {#if we?.some((c) => c.supported)}<button class="abtn primary" disabled={busy || !Object.values(weSel).some(Boolean)} onclick={importWe}>Import selected</button>{/if}
           </div>
         </div>
@@ -313,20 +331,23 @@
           <input id="we-dir" class="w-l mono" bind:value={cfg.wallpaperEngineDir} placeholder="optional: a folder with Wallpaper Engine items (each with project.json)" />
         </div>
         <p class="hint">
-          Video and web wallpapers are copied into the library and play inside the TV app (no Wallpaper Engine needed afterwards). Scene and
-          application wallpapers can't be imported. Steam libraries are found automatically.
+          Subscriptions and your own Wallpaper Engine projects are added to the library automatically; Wallpaper Engine draws them full
+          screen over the TV during ambient mode (it starts by itself when needed). Their own clocks replace the scene's clock/weather overlay.
+          Here you can add Wallpaper Engine's bundled wallpapers, bring back ones you removed, or copy a video/web wallpaper into the TV app
+          (plays without Wallpaper Engine, keeps the overlay). Application wallpapers can't be shown.
         </p>
         {#if we}
           {#if !we.length}
-            <p class="muted">No Wallpaper Engine items found. Install Wallpaper Engine in Steam and subscribe to video or web wallpapers, or set an extra folder above.</p>
+            <p class="muted">No Wallpaper Engine items found. Install Wallpaper Engine in Steam and subscribe to wallpapers in its Workshop, or set an extra folder above.</p>
           {:else}
             <div class="wgrid">
               {#each we as c (c.path)}
                 <label class="wcard we" class:off={!c.supported}>
                   <div class="wthumb" style:background={`center / cover no-repeat url("/api/decor/we-preview?path=${encodeURIComponent(c.path)}"), #111`}>
-                    <span class="pill">{c.type || '?'}{c.imported ? ' · imported' : ''}</span>
+                    <span class="pill">{c.type || 'preset'}{c.bundled ? ' · bundled' : ''}{c.imported ? ' · in library' : c.hidden ? ' · removed' : ''}{c.mode ? '' : " · can't show"}</span>
                   </div>
                   <span class="row"><input type="checkbox" disabled={!c.supported} bind:checked={weSel[c.path]} /> <span class="wname">{c.title}</span></span>
+                  {#if c.mode === 'copy' && weSel[c.path]}<span class="hint">Will be copied into the TV app</span>{/if}
                 </label>
               {/each}
             </div>
@@ -382,7 +403,8 @@
         <div class="panel list">
           {#each cfg.scenes as x (x.id)}
             <button class="li" class:sel={x.id === scSel} onclick={() => (scSel = x.id)}>
-              {x.name}{#if x.id === cfg.defaultSceneId}<span class="pill">default</span>{/if}
+              {x.name}
+              {#if x.id === cfg.chosenSceneId}<span class="pill ok">your pick</span>{:else if x.id === cfg.defaultSceneId}<span class="pill">default</span>{/if}
             </button>
           {/each}
           <button class="abtn" onclick={addScene}>Add scene</button>
@@ -393,6 +415,11 @@
               <input class="w-m" bind:value={sc.name} aria-label="Scene name" />
               <div class="row">
                 <button class="abtn" onclick={() => previewScene(sc.id)}>Play on TV</button>
+                {#if cfg.chosenSceneId === sc.id}
+                  <button class="abtn" onclick={() => (cfg!.chosenSceneId = null)}>Back to rules</button>
+                {:else}
+                  <button class="abtn" onclick={() => (cfg!.chosenSceneId = sc.id)}>Make my pick</button>
+                {/if}
                 <button class="abtn" disabled={cfg.defaultSceneId === sc.id} onclick={() => (cfg!.defaultSceneId = sc.id)}>Make default</button>
                 <button class="abtn danger" disabled={cfg.scenes.length <= 1} onclick={() => { cfg!.scenes = cfg!.scenes.filter((x) => x.id !== sc.id); scSel = cfg!.scenes[0]?.id ?? null; }}>Delete</button>
               </div>
@@ -406,7 +433,12 @@
                 onchange={(e) => {
                   const v = (e.target as HTMLSelectElement).value;
                   if (v.startsWith('pl:')) { sc.playlistId = v.slice(3); sc.wallpaperId = null; }
-                  else { sc.wallpaperId = v.slice(3); sc.playlistId = null; }
+                  else {
+                    sc.wallpaperId = v.slice(3);
+                    sc.playlistId = null;
+                    // Wallpaper Engine wallpapers often bring their own clock: start without ours (turn it on below).
+                    if (wallpapers.find((w) => w.id === sc.wallpaperId)?.kind === 'engine') { sc.clock = 'none'; sc.weather = false; }
+                  }
                 }}
               >
                 <optgroup label="Playlists">
@@ -430,6 +462,7 @@
               </select>
               <span class="k">Weather</span>
               <label class="row"><input type="checkbox" bind:checked={sc.weather} /> Show the temperature and conditions</label>
+              <p class="hint">Clock and weather are widgets: they show on top of every wallpaper, Wallpaper Engine ones included. Off by default for a Wallpaper Engine wallpaper, which often has its own.</p>
             </div>
           </div>
         {/if}
@@ -667,5 +700,21 @@
   }
   strong {
     color: var(--text);
+  }
+
+  @media (max-width: 760px) {
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .tabs {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tabs button {
+      flex: none;
+    }
+    .wgrid {
+      grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    }
   }
 </style>

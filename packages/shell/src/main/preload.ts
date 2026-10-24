@@ -19,4 +19,8 @@ contextBridge.exposeInMainWorld('tvos', {
   onNav: (cb: (action: string) => void) => {
     ipcRenderer.on('tvos:nav', (_e, action: string) => cb(action));
   },
+  widgets: (spec: unknown) => ipcRenderer.send('tvos:widgets', spec),
+  onWidgets: (cb: (spec: unknown) => void) => {
+    ipcRenderer.on('tvos:widgets', (_e, spec: unknown) => cb(spec));
+  },
 });

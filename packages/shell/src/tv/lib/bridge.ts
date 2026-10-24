@@ -9,6 +9,14 @@ export interface WindowSpec {
   toolbar?: boolean;
 }
 
+/** What the widget layer over an ambient wallpaper shows (plain data: it travels to the widget window). */
+export interface WidgetSpec {
+  clock: 'none' | 'small' | 'large';
+  weather: { tempC: number; label: string } | null;
+  /** Short "how to leave" line, shown for the first seconds. */
+  hint: string | null;
+}
+
 export interface Bridge {
   info(): Promise<{ token: string; hwnd: number | null; pid: number; version: string; dev: boolean }>;
   openWindow(spec: WindowSpec): void;
@@ -25,6 +33,10 @@ export interface Bridge {
   onMedia(cb: (media: { title: string; artist: string; artUrl: string | null; positionSec: number; durationSec: number; paused: boolean } | null) => void): void;
   /** Keys pressed in another TV window that the launcher handles (F1 = Home). */
   onNav(cb: (action: 'home') => void): void;
+  /** Widgets in their own window above everything (over a Wallpaper Engine wallpaper); null hides it. */
+  widgets(spec: WidgetSpec | null): void;
+  /** In the widget window: what to draw. */
+  onWidgets(cb: (spec: WidgetSpec | null) => void): void;
 }
 
 export const bridge: Bridge | null = (window as unknown as { tvos?: Bridge }).tvos ?? null;

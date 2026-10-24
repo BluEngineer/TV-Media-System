@@ -12,6 +12,7 @@ import type { Backups } from './config/backups';
 import type { Auth } from './auth';
 import type { PanelService } from './services/panel';
 import type { AudioService } from './services/audio';
+import type { AudioMirrorService } from './services/mirror';
 import type { NightService } from './services/night';
 import type { AppService } from './services/apps';
 import type { ForegroundService } from './services/foreground';
@@ -53,6 +54,7 @@ export interface Ctx {
   shell: ShellBridge;
   panel: PanelService;
   audio: AudioService;
+  mirror: AudioMirrorService;
   night: NightService;
   apps: AppService;
   foreground: ForegroundService;

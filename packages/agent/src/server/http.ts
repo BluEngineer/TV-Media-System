@@ -495,6 +495,7 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
   // ───── Decor Studio / ambient (§5.14, §5.15) ─────
   app.get('/api/decor', async (req, reply) => {
     if (!guard('owner', req, reply)) return;
+    await ctx.decor.syncEngine(); // fresh Wallpaper Engine subscriptions whenever Decor Studio opens
     const c = ctx.decor.context();
     return {
       config: ctx.decorStore.get(),
@@ -610,7 +611,9 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
 
   // WebSocket upgrades
   app.server.on('upgrade', (req, socket, head) => {
-    if ((req.url ?? '').split('?')[0] === '/ws') ws.handleUpgrade(req, socket, head);
+    const p = (req.url ?? '').split('?')[0];
+    if (p === '/ws') ws.handleUpgrade(req, socket, head);
+    else if (p === '/ws/audio') ctx.mirror.handleUpgrade(req, socket, head); // "Listen on phone"
     else socket.destroy();
   });
 

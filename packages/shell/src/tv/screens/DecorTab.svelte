@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Decor (§5.14, §5.15): what the rules would play now, start ambient mode,
-  // or pick a scene. Scenes, playlists, wallpapers and rules are edited in
+  // Decor (§5.14, §5.15): the scene that plays now (your pick, or what the rules
+  // choose), start ambient mode, or pick a scene yourself (OK on a card; "Automatic"
+  // goes back to the rules). Scenes, playlists, wallpapers and rules are edited in
   // Advanced Settings → Decor and from the phone.
   import type { TvState } from '@tvos/shared';
   import { focusable, type AgentClient } from '@tvos/ui';
@@ -22,6 +23,16 @@
     }
   }
 
+  async function choose(sceneId: string | null): Promise<void> {
+    try {
+      await client.request({ t: 'decor.choose', sceneId });
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  }
+
+  const chosen = $derived(s.decor.suggested?.chosen ?? false);
+
   const ctxLine = $derived.by(() => {
     const c = s.decor.context;
     if (!c) return '';
@@ -42,22 +53,28 @@
     <div class="eyebrow">Decor{ctxLine ? ` · ${ctxLine}` : ''}</div>
     <h1>{s.decor.suggested?.sceneName ?? 'Decor'}</h1>
     <p>
-      {#if s.decor.suggested?.rule}Picked by the rule “{s.decor.suggested.rule}”.{:else}The default scene; no rule matches right now.{/if}
+      {#if chosen}Your pick; it stays until you choose another scene or Automatic.{:else if s.decor.suggested?.rule}Picked by the rule “{s.decor.suggested.rule}”.{:else}The default scene; no rule matches right now.{/if}
       {s.decor.idle.enabled ? `Starts by itself after ${s.decor.idle.minutes} minutes without input.` : 'Idle start is off.'}
     </p>
     <div class="buttons">
       <button class="tv-btn primary" use:focusable={{ group: 'decor-top', autofocus: true, onSelect: () => start() }} onclick={() => start()}>Start decor</button>
+      {#if chosen}<button class="tv-btn" use:focusable={{ group: 'decor-top', onSelect: () => choose(null) }} onclick={() => choose(null)}>Back to automatic</button>{/if}
       <button class="tv-btn" use:focusable={{ group: 'decor-top', onSelect: openAdmin }} onclick={openAdmin}>Edit in Decor Studio</button>
     </div>
   </section>
 
   <section>
-    <h2 class="section-title">Scenes</h2>
+    <h2 class="section-title">Choose a scene</h2>
     <div class="grid">
+      <button class="scene" class:picked={!chosen} use:focusable={{ group: 'decor-scenes', onSelect: () => choose(null) }} onclick={() => choose(null)}>
+        <span class="art auto"><span>Automatic</span><small>by time, weather &amp; season</small></span>
+        <span class="name">Automatic{#if !chosen}<i>selected</i>{/if}</span>
+      </button>
       {#each s.decor.scenes as sc (sc.id)}
-        <button class="scene" use:focusable={{ group: 'decor-scenes', onSelect: () => start(sc.id) }} onclick={() => start(sc.id)}>
+        {@const picked = chosen && sc.id === s.decor.suggested?.sceneId}
+        <button class="scene" class:picked use:focusable={{ group: 'decor-scenes', onSelect: () => choose(sc.id) }} onclick={() => choose(sc.id)}>
           <span class="art" style:background={sc.thumb ? `center / cover no-repeat url("${sc.thumb}")` : fallback(sc.id)}></span>
-          <span class="name">{sc.name}{#if sc.id === s.decor.suggested?.sceneId}<i>now</i>{/if}</span>
+          <span class="name">{sc.name}{#if picked}<i>selected</i>{:else if !chosen && sc.id === s.decor.suggested?.sceneId}<i class="dim">now</i>{/if}</span>
         </button>
       {/each}
     </div>
@@ -123,8 +140,28 @@
     outline-offset: 4px;
     transition: outline-color var(--t-fast) var(--ease);
   }
+  .scene.picked .art {
+    outline-color: rgba(236, 238, 242, 0.45);
+  }
   .scene:global(.focused) .art {
     outline-color: var(--accent);
+  }
+  .art.auto {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    padding: 1.125rem 1.25rem;
+    box-sizing: border-box;
+    background: linear-gradient(135deg, #1b2a3f, #2a1d38 55%, #3a2a1c);
+  }
+  .art.auto span {
+    font-size: 1.375rem;
+    font-weight: 600;
+  }
+  .art.auto small {
+    font-size: 0.9375rem;
+    color: var(--text-2);
   }
   .name {
     display: flex;
@@ -139,5 +176,8 @@
     letter-spacing: 0.16em;
     text-transform: uppercase;
     color: var(--accent);
+  }
+  i.dim {
+    color: var(--text-3);
   }
 </style>

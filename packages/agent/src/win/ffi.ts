@@ -32,12 +32,22 @@ export interface Win32 {
   ReleaseDC: (hwnd: number, hdc: number) => number;
   MapVirtualKeyW: (code: number, type: number) => number;
   SetWindowPos: (hwnd: number, after: number, x: number, y: number, cx: number, cy: number, flags: number) => boolean;
+  FindWindowW: (cls: string | null, title: string | null) => number;
+  FindWindowExW: (parent: number, after: number, cls: string | null, title: string | null) => number;
+  GetWindowLongPtrW: (hwnd: number, index: number) => number;
+  SetWindowLongPtrW: (hwnd: number, index: number, value: number) => number;
+  GetWindowRect: (hwnd: number, rect: Buffer) => boolean;
+  MonitorFromWindow: (hwnd: number, flags: number) => number;
+  GetMonitorInfoW: (monitor: number, info: Buffer) => boolean;
+  /** Per-thread DPI awareness (Windows 10 1607+); null on older systems. */
+  SetThreadDpiAwarenessContext: ((ctx: number) => number) | null;
   GetLastInputInfo: (info: Buffer) => boolean;
   GetCurrentThreadId: () => number;
   OpenProcess: (access: number, inherit: boolean, pid: number) => number;
   QueryFullProcessImageNameW: (h: number, flags: number, buf: Buffer, size: number[]) => boolean;
   CloseHandle: (h: number) => boolean;
   GetTickCount: () => number;
+  SetThreadExecutionState: (flags: number) => number;
   SetDeviceGammaRamp: (hdc: number, ramp: Buffer) => boolean;
   SetSuspendState: (hibernate: number, force: number, disableWake: number) => number;
   XInputGetState: ((idx: number, state: Buffer) => number) | null;
@@ -78,6 +88,12 @@ export function win(): Win32 | null {
     }
 
     const enumWindows = f(user32, 'bool __stdcall EnumWindows(TvosEnumWindowsProc *cb, intptr_t lParam)');
+    let SetThreadDpiAwarenessContext: Win32['SetThreadDpiAwarenessContext'] = null;
+    try {
+      SetThreadDpiAwarenessContext = f(user32, 'intptr_t __stdcall SetThreadDpiAwarenessContext(intptr_t ctx)') as Win32['SetThreadDpiAwarenessContext'];
+    } catch {
+      /* before Windows 10 1607 */
+    }
 
     cached = {
       koffi,
@@ -102,12 +118,21 @@ export function win(): Win32 | null {
       ReleaseDC: f(user32, 'int __stdcall ReleaseDC(intptr_t hwnd, intptr_t hdc)') as Win32['ReleaseDC'],
       MapVirtualKeyW: f(user32, 'uint32 __stdcall MapVirtualKeyW(uint32 code, uint32 type)') as Win32['MapVirtualKeyW'],
       SetWindowPos: f(user32, 'bool __stdcall SetWindowPos(intptr_t hwnd, intptr_t after, int x, int y, int cx, int cy, uint32 flags)') as Win32['SetWindowPos'],
+      FindWindowW: f(user32, 'intptr_t __stdcall FindWindowW(str16 cls, str16 title)') as Win32['FindWindowW'],
+      FindWindowExW: f(user32, 'intptr_t __stdcall FindWindowExW(intptr_t parent, intptr_t after, str16 cls, str16 title)') as Win32['FindWindowExW'],
+      GetWindowLongPtrW: f(user32, 'intptr_t __stdcall GetWindowLongPtrW(intptr_t hwnd, int index)') as Win32['GetWindowLongPtrW'],
+      SetWindowLongPtrW: f(user32, 'intptr_t __stdcall SetWindowLongPtrW(intptr_t hwnd, int index, intptr_t value)') as Win32['SetWindowLongPtrW'],
+      GetWindowRect: f(user32, 'bool __stdcall GetWindowRect(intptr_t hwnd, void *rect)') as Win32['GetWindowRect'],
+      MonitorFromWindow: f(user32, 'intptr_t __stdcall MonitorFromWindow(intptr_t hwnd, uint32 flags)') as Win32['MonitorFromWindow'],
+      GetMonitorInfoW: f(user32, 'bool __stdcall GetMonitorInfoW(intptr_t monitor, void *info)') as Win32['GetMonitorInfoW'],
+      SetThreadDpiAwarenessContext,
       GetLastInputInfo: f(user32, 'bool __stdcall GetLastInputInfo(void *info)') as Win32['GetLastInputInfo'],
       GetCurrentThreadId: f(kernel32, 'uint32 __stdcall GetCurrentThreadId()') as Win32['GetCurrentThreadId'],
       OpenProcess: f(kernel32, 'intptr_t __stdcall OpenProcess(uint32 access, bool inherit, uint32 pid)') as Win32['OpenProcess'],
       QueryFullProcessImageNameW: f(kernel32, 'bool __stdcall QueryFullProcessImageNameW(intptr_t h, uint32 flags, void *buf, _Inout_ uint32 *size)') as Win32['QueryFullProcessImageNameW'],
       CloseHandle: f(kernel32, 'bool __stdcall CloseHandle(intptr_t h)') as Win32['CloseHandle'],
       GetTickCount: f(kernel32, 'uint32 __stdcall GetTickCount()') as Win32['GetTickCount'],
+      SetThreadExecutionState: f(kernel32, 'uint32 __stdcall SetThreadExecutionState(uint32 flags)') as Win32['SetThreadExecutionState'],
       SetDeviceGammaRamp: f(gdi32, 'bool __stdcall SetDeviceGammaRamp(intptr_t hdc, void *ramp)') as Win32['SetDeviceGammaRamp'],
       SetSuspendState: f(powrprof, 'uint8 __stdcall SetSuspendState(uint8 hibernate, uint8 force, uint8 disableWake)') as Win32['SetSuspendState'],
       XInputGetState,

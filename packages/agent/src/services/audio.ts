@@ -109,6 +109,7 @@ export class AudioService {
     // The panel's own volume (MDC) does the loudness for TV speakers; keep Windows at 100.
     if (out === 'tv') await helper.call('audio.setVolume', { deviceId: id, volume: 100 }).catch(() => undefined);
     log.info('Audio output switched', { out });
+    this.ctx.mirror?.outputChanged();
   }
 
   setGameAudio(out: AudioOutput): void {

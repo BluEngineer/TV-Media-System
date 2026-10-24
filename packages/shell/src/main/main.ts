@@ -16,6 +16,9 @@ const VERSION = '0.1.0';
 
 let main: BrowserWindow | null = null;
 let admin: BrowserWindow | null = null;
+/** Widgets (clock, weather) above a Wallpaper Engine wallpaper, whose window covers the launcher. */
+let widgetWin: BrowserWindow | null = null;
+let widgetSpec: unknown = null;
 const children = new Map<string, BrowserWindow | BaseWindow>();
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -155,7 +158,10 @@ function createMain(): void {
   });
   if (FULLSCREEN) {
     // Production (§5.1): stay above the taskbar and stray windows while the launcher is in front.
-    main.on('focus', () => main?.setAlwaysOnTop(true, 'screen-saver'));
+    main.on('focus', () => {
+      main?.setAlwaysOnTop(true, 'screen-saver');
+      if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) widgetWin.moveTop();
+    });
     main.on('blur', () => main?.setAlwaysOnTop(false));
   }
   main.webContents.setWindowOpenHandler(({ url }) => {
@@ -384,6 +390,57 @@ setInterval(async () => {
   }
 }, 1000);
 
+/**
+ * Widgets over a Wallpaper Engine wallpaper. During ambient mode Wallpaper Engine's window
+ * sits above the launcher (the agent keeps it there), so the clock and weather get a
+ * transparent, click-through window that never takes focus, always on top, covering the
+ * launcher's display. The launcher sends what to draw; null hides it.
+ */
+function setWidgets(spec: unknown): void {
+  widgetSpec = spec;
+  if (!spec) {
+    if (widgetWin && !widgetWin.isDestroyed()) widgetWin.hide();
+    return;
+  }
+  if (!main) return;
+  const bounds = screen.getDisplayMatching(main.getBounds()).bounds;
+  if (!widgetWin || widgetWin.isDestroyed()) {
+    const win = new BrowserWindow({
+      ...bounds,
+      transparent: true,
+      backgroundColor: '#00000000',
+      frame: false,
+      focusable: false,
+      skipTaskbar: true,
+      resizable: false,
+      movable: false,
+      hasShadow: false,
+      show: false,
+      title: 'TV widgets',
+      webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+    });
+    win.setIgnoreMouseEvents(true);
+    // Keep its own title (not the page's "TV"), so it's never mistaken for the launcher window.
+    win.on('page-title-updated', (e) => e.preventDefault());
+    win.webContents.on('did-finish-load', () => {
+      win.webContents.send('tvos:widgets', widgetSpec);
+      if (widgetSpec) showWidgets(win);
+    });
+    widgetWin = win;
+    void win.loadURL(`${AGENT}/tv/?widgets=1`);
+    return;
+  }
+  widgetWin.webContents.send('tvos:widgets', spec);
+  widgetWin.setBounds(bounds);
+  showWidgets(widgetWin);
+}
+
+function showWidgets(win: BrowserWindow): void {
+  win.setAlwaysOnTop(true, 'screen-saver');
+  if (!win.isVisible()) win.showInactive();
+  win.moveTop();
+}
+
 ipcMain.on('tvos:youtube', (_e, action: string, value?: number) => {
   const yt = children.get('youtube');
   if (!(yt instanceof BrowserWindow) || yt.isDestroyed()) return;
@@ -416,6 +473,7 @@ ipcMain.on('tvos:closeWindows', (_e, keep?: string[]) => closeChildren(keep));
 ipcMain.on('tvos:openAdmin', () => openAdmin());
 ipcMain.on('tvos:focusSelf', () => focusMain());
 ipcMain.on('tvos:reload', () => main?.webContents.reload());
+ipcMain.on('tvos:widgets', (_e, spec: unknown) => setWidgets(spec));
 
 // Browser toolbar
 function barTarget(e: Electron.IpcMainEvent): { win: BaseWindow; content: WebContentsView; id: string } | null {

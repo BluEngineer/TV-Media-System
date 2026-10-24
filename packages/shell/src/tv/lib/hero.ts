@@ -142,8 +142,8 @@ export function heroForApp(app: AppTile, s: TvState, use4k: boolean): HeroConten
       base.secondary = { label: s.panel.input === 'game' ? 'Back to Media PC' : 'Use HDMI 2', action: { kind: 'input', source: s.panel.input === 'game' ? 'media' : 'game' } };
       break;
     case 'studio':
-      base.eyebrow = s.decor.suggested?.rule ? `Decor · ${s.decor.suggested.rule}` : 'Decor';
-      base.line = s.decor.suggested ? `Now it would play “${s.decor.suggested.sceneName}”. Idle start ${s.decor.idle.enabled ? `after ${s.decor.idle.minutes} min` : 'is off'}.` : base.line;
+      base.eyebrow = s.decor.suggested?.chosen ? 'Decor · your pick' : s.decor.suggested?.rule ? `Decor · ${s.decor.suggested.rule}` : 'Decor';
+      base.line = s.decor.suggested ? `${s.decor.suggested.chosen ? 'Your pick' : 'Now it would play'}: “${s.decor.suggested.sceneName}”. Idle start ${s.decor.idle.enabled ? `after ${s.decor.idle.minutes} min` : 'is off'}.` : base.line;
       base.primary = { label: 'Start decor', action: { kind: 'launch', appId: 'studio' } };
       base.secondary = { label: 'Scenes', action: { kind: 'tab', tab: 'decor' } };
       break;

@@ -32,6 +32,8 @@ export interface Config {
     tvDeviceId: string | null;
     volumes: Record<AudioOutput, number>;
     step: number;
+    /** Output muted by "Listen on phone" (silence the room); unmuted at the next start after a crash. */
+    mirrorMuted: string | null;
   };
   picture: {
     preset: string;
@@ -136,6 +138,7 @@ export function defaultConfig(): Config {
       tvDeviceId: null,
       volumes: { speakerset: 30, tv: 20 },
       step: 2,
+      mirrorMuted: null,
     },
     picture: { preset: 'standard', mediaPreset: 'standard', dayColorTemp: null },
     power: {

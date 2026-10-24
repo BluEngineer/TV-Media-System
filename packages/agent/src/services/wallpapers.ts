@@ -1,6 +1,9 @@
-// Wallpaper library for ambient mode (§5.14): imported Wallpaper Engine video and
-// web wallpapers, uploads, web URLs and photo folders. Files live in
-// <data>/wallpapers/<id>/ and are served at /wallpapers/<id>/… for the TV.
+// Wallpaper library for ambient mode (§5.14): imported Wallpaper Engine wallpapers,
+// uploads, web URLs and photo folders. Files live in <data>/wallpapers/<id>/ and are
+// served at /wallpapers/<id>/… for the TV. Wallpaper Engine video and web wallpapers are
+// copied in on request; scenes and presets stay where they are and Wallpaper Engine draws
+// them (see wallpaperengine.ts). Subscriptions and own projects are mirrored into the
+// library automatically, as wallpapers Wallpaper Engine draws.
 
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -24,16 +27,34 @@ interface Stored {
   thumb: string | null;
   source: Wallpaper['source'];
   folder?: { root: number; path: string } | null;
+  /** Wallpaper Engine scenes/presets: the project.json Wallpaper Engine opens. */
+  project?: string;
   addedAt: number;
 }
+
+/** How a Wallpaper Engine item gets on the TV: copied into the library, or drawn by Wallpaper Engine. */
+export type WeMode = 'copy' | 'engine';
 
 export interface WeCandidate {
   path: string;
   workshopId: string;
   title: string;
   type: string;
+  mode: WeMode | null;
   supported: boolean;
+  /** In the library (drawn by Wallpaper Engine, or copied in). */
   imported: boolean;
+  /** Removed from the library by the owner: the sync leaves it out until it is added again. */
+  hidden: boolean;
+  /** Bundled with Wallpaper Engine (not synced; add them by hand). */
+  bundled: boolean;
+}
+
+/** Video and web items play in the TV app; applications (.exe) can't be shown; everything else (scenes, presets) Wallpaper Engine draws. */
+function weMode(type: string, file: string | undefined): WeMode | null {
+  if ((type === 'video' || type === 'web') && file) return 'copy';
+  if (type === 'application' || /\.exe$/i.test(file ?? '')) return null;
+  return 'engine';
 }
 
 /** Reads JSON that may start with a UTF-8 byte-order mark (common in Wallpaper Engine files). */
@@ -46,9 +67,31 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'wallpaper';
 }
 
+const isBundled = (folder: string) => /[\\/]projects[\\/]defaultprojects[\\/]/i.test(folder);
+
 export class WallpaperLibrary {
   private items = new Map<string, Stored>();
   private weRoots: string[] = [];
+  private hiddenFile = path.join(dirs.wallpapers, '_we-hidden.json');
+
+  /** Wallpaper Engine folders the owner removed from the library (lower-case paths). */
+  private hidden(): Set<string> {
+    try {
+      return new Set(readJson<string[]>(this.hiddenFile));
+    } catch {
+      return new Set();
+    }
+  }
+
+  private setHidden(folder: string, on: boolean): void {
+    const h = this.hidden();
+    const key = path.resolve(folder).toLowerCase();
+    if (on === h.has(key)) return;
+    if (on) h.add(key);
+    else h.delete(key);
+    fs.mkdirSync(dirs.wallpapers, { recursive: true });
+    writeJsonAtomic(this.hiddenFile, [...h]);
+  }
 
   load(): void {
     this.items.clear();
@@ -72,7 +115,7 @@ export class WallpaperLibrary {
       id: s.id,
       name: s.name,
       kind: s.kind,
-      src: s.kind === 'photos' ? '' : external ? s.file : base + s.file.split('/').map(encodeURIComponent).join('/'),
+      src: s.kind === 'photos' || s.kind === 'engine' ? '' : external ? s.file : base + s.file.split('/').map(encodeURIComponent).join('/'),
       thumb: s.thumb ? base + s.thumb : null,
       source: s.source,
       folder: s.folder ?? null,
@@ -120,6 +163,26 @@ export class WallpaperLibrary {
     return [...BUILTIN_WALLPAPERS.map((w) => this.builtin(w)), ...[...this.items.values()].sort((a, b) => b.addedAt - a.addedAt).map((s) => this.toWallpaper(s))];
   }
 
+  /** project.json of a Wallpaper Engine scene/preset in the library, if it is still installed. */
+  engineProject(id: string): string | null {
+    const s = this.items.get(id);
+    return s?.kind === 'engine' && s.project && fs.existsSync(s.project) ? s.project : null;
+  }
+
+  private exeCache: string | null | undefined;
+
+  /** wallpaper64.exe in one of the Steam libraries, or null when Wallpaper Engine isn't installed. */
+  engineExe(): string | null {
+    if (this.exeCache !== undefined && (this.exeCache === null || fs.existsSync(this.exeCache))) return this.exeCache;
+    for (const lib of this.steamLibraries()) {
+      for (const name of ['wallpaper64.exe', 'wallpaper32.exe']) {
+        const exe = path.join(lib, 'steamapps', 'common', 'wallpaper_engine', name);
+        if (fs.existsSync(exe)) return (this.exeCache = exe);
+      }
+    }
+    return (this.exeCache = null);
+  }
+
   get(id: string): Wallpaper | null {
     const b = BUILTIN_WALLPAPERS.find((w) => w.id === id);
     if (b) return this.builtin(b);
@@ -141,8 +204,11 @@ export class WallpaperLibrary {
     return id;
   }
 
-  remove(id: string): void {
-    if (!this.items.has(id)) throw new Error('Unknown wallpaper');
+  /** Removes a wallpaper. A Wallpaper Engine one stays out of the automatic sync until it is added again. */
+  remove(id: string, hide = true): void {
+    const s = this.items.get(id);
+    if (!s) throw new Error('Unknown wallpaper');
+    if (hide && s.project) this.setHidden(path.dirname(s.project), true);
     fs.rmSync(path.join(dirs.wallpapers, id), { recursive: true, force: true });
     this.items.delete(id);
   }
@@ -202,7 +268,7 @@ export class WallpaperLibrary {
 
   // ───── Wallpaper Engine import ─────
 
-  /** Steam libraries that can hold Wallpaper Engine workshop items and local projects. */
+  /** Steam libraries that can hold Wallpaper Engine (its workshop items, own projects and bundled defaults). */
   private steamLibraries(): string[] {
     const roots = new Set<string>();
     const candidates = ['C:\\Program Files (x86)\\Steam', 'C:\\Program Files\\Steam'];
@@ -234,8 +300,10 @@ export class WallpaperLibrary {
     const dirsToScan = this.steamLibraries().flatMap((lib) => [
       path.join(lib, 'steamapps', 'workshop', 'content', WE_APP_ID),
       path.join(lib, 'steamapps', 'common', 'wallpaper_engine', 'projects', 'myprojects'),
+      path.join(lib, 'steamapps', 'common', 'wallpaper_engine', 'projects', 'defaultprojects'),
     ]);
     if (extraDir.trim()) dirsToScan.push(path.resolve(extraDir.trim()));
+    const hiddenSet = this.hidden();
     for (const dir of dirsToScan) {
       if (!fs.existsSync(dir)) continue;
       this.weRoots.push(dir);
@@ -245,20 +313,79 @@ export class WallpaperLibrary {
         try {
           const p = readJson<{ title?: string; type?: string; file?: string }>(path.join(folder, 'project.json'));
           const type = String(p.type ?? '').toLowerCase();
+          const mode = weMode(type, p.file);
           out.push({
             path: folder,
             workshopId: d.name,
             title: p.title ?? d.name,
             type,
-            supported: (type === 'video' || type === 'web') && !!p.file,
+            mode,
+            supported: mode !== null,
             imported: this.items.has(`we-${slug(d.name)}`),
+            hidden: hiddenSet.has(path.resolve(folder).toLowerCase()),
+            bundled: isBundled(folder),
           });
         } catch {
           /* not a wallpaper */
         }
       }
     }
-    return out.sort((a, b) => Number(b.supported) - Number(a.supported) || a.title.localeCompare(b.title));
+    // Bundled defaults sit in a fixed folder; the same item can't show up twice.
+    const seen = new Set<string>();
+    return out
+      .filter((c) => !seen.has(c.path.toLowerCase()) && seen.add(c.path.toLowerCase()))
+      .sort((a, b) => Number(b.supported) - Number(a.supported) || a.title.localeCompare(b.title));
+  }
+
+  /**
+   * Mirrors Wallpaper Engine subscriptions and own projects into the library as wallpapers
+   * Wallpaper Engine draws (any type, video and web too; copying those in stays a manual
+   * choice). Bundled ones and ones the owner removed are left out. Entries whose folder is
+   * gone (unsubscribed) are dropped. Returns whether anything changed.
+   */
+  async syncWallpaperEngine(extraDir = ''): Promise<boolean> {
+    let changed = false;
+    for (const c of this.scanWallpaperEngine(extraDir)) {
+      if (!c.mode || c.imported || c.hidden || c.bundled) continue;
+      try {
+        const p = readJson<{ title?: string; preview?: string }>(path.join(c.path, 'project.json'));
+        await this.saveEngine(c.path, p);
+        changed = true;
+        log.info('Wallpaper Engine subscription added to the library', { title: c.title });
+      } catch (e) {
+        log.warn('Could not add Wallpaper Engine item', { folder: c.path, error: errMsg(e) });
+      }
+    }
+    for (const s of [...this.items.values()]) {
+      if (s.kind !== 'engine' || !s.project || fs.existsSync(s.project)) continue;
+      // Only when its library is there (a disconnected drive is not an unsubscribe).
+      if (!fs.existsSync(path.dirname(path.dirname(s.project)))) continue;
+      this.remove(s.id, false);
+      changed = true;
+      log.info('Wallpaper Engine item gone (unsubscribed?); removed from the library', { id: s.id });
+    }
+    return changed;
+  }
+
+  /** A library entry for a Wallpaper Engine item that Wallpaper Engine draws in place. */
+  private async saveEngine(folder: string, p: { title?: string; preview?: string }): Promise<Wallpaper> {
+    const id = `we-${slug(path.basename(folder))}`;
+    const dir = path.join(dirs.wallpapers, id);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    const preview = p.preview ? path.join(folder, p.preview) : null;
+    const thumb = preview && fs.existsSync(preview) ? await this.thumbFromImage(dir, preview).catch(() => null) : null;
+    this.setHidden(folder, false);
+    return this.save({
+      id,
+      name: (p.title ?? path.basename(folder)).slice(0, 80),
+      kind: 'engine',
+      file: '',
+      project: path.join(folder, 'project.json'),
+      thumb,
+      source: 'wallpaper-engine',
+      addedAt: Date.now(),
+    });
   }
 
   /** Absolute path of a candidate's preview image, only inside scanned Wallpaper Engine folders. */
@@ -282,17 +409,26 @@ export class WallpaperLibrary {
       if (!this.weRoots.some((r) => resolved.startsWith(path.resolve(r) + path.sep))) throw new Error('Not a Wallpaper Engine folder');
       const p = readJson<{ title?: string; type?: string; file?: string; preview?: string }>(path.join(resolved, 'project.json'));
       const type = String(p.type ?? '').toLowerCase();
-      if ((type !== 'video' && type !== 'web') || !p.file) {
-        log.info('Skipping unsupported Wallpaper Engine item (scene/application)', { title: p.title, type });
+      const mode = weMode(type, p.file);
+      if (!mode) {
+        log.info('Skipping Wallpaper Engine application (can only run as a desktop wallpaper)', { title: p.title });
         continue;
       }
       const id = `we-${slug(path.basename(resolved))}`;
       const dir = path.join(dirs.wallpapers, id);
       fs.rmSync(dir, { recursive: true, force: true });
       try {
+        if (mode === 'engine') {
+          // Scenes (clocks, visualisers, particles) and presets: Wallpaper Engine draws them in place.
+          done.push(await this.saveEngine(resolved, p));
+          log.info('Imported Wallpaper Engine wallpaper', { id, type: type || 'preset', mode });
+          continue;
+        }
+        this.setHidden(resolved, false);
+        const file = p.file ?? ''; // set: weMode() only copies items that name a file
         if (type === 'video') {
           fs.mkdirSync(dir, { recursive: true });
-          fs.copyFileSync(path.join(resolved, p.file), path.join(dir, path.basename(p.file)));
+          fs.copyFileSync(path.join(resolved, file), path.join(dir, path.basename(file)));
         } else {
           // Web wallpapers need their whole folder (scripts, images).
           fs.cpSync(resolved, dir, { recursive: true });
@@ -300,13 +436,13 @@ export class WallpaperLibrary {
         let thumb: string | null = null;
         const preview = p.preview ? path.join(resolved, p.preview) : null;
         if (preview && fs.existsSync(preview)) thumb = await this.thumbFromImage(dir, preview).catch(() => null);
-        if (!thumb && type === 'video') thumb = await this.thumbFromVideo(dir, path.join(dir, path.basename(p.file)));
+        if (!thumb && type === 'video') thumb = await this.thumbFromVideo(dir, path.join(dir, path.basename(file)));
         done.push(
           this.save({
             id,
             name: (p.title ?? path.basename(resolved)).slice(0, 80),
             kind: type === 'video' ? 'video' : 'web',
-            file: type === 'video' ? path.basename(p.file) : p.file.replace(/\\/g, '/'),
+            file: type === 'video' ? path.basename(file) : file.replace(/\\/g, '/'),
             thumb,
             source: 'wallpaper-engine',
             addedAt: Date.now(),

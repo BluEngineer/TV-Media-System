@@ -1,14 +1,16 @@
 // Ambient / idle mode and Decor Studio (§5.14, §5.15): wallpapers rendered inside
-// the launcher (video loops, web/HTML, photos, built-in generative scenes),
-// playlists, scenes with a picture preset, and rules that pick a scene.
+// the launcher (video loops, web/HTML, photos, built-in generative scenes) or by
+// Wallpaper Engine over it (its scenes: clocks, visualisers, particles), playlists,
+// scenes with a picture preset, and rules that pick a scene.
 
-export type WallpaperKind = 'video' | 'web' | 'image' | 'photos' | 'builtin';
+/** 'engine': a Wallpaper Engine scene/preset that Wallpaper Engine itself draws over the TV window. */
+export type WallpaperKind = 'video' | 'web' | 'image' | 'photos' | 'builtin' | 'engine';
 
 export interface Wallpaper {
   id: string;
   name: string;
   kind: WallpaperKind;
-  /** URL the TV loads (served by the agent under /wallpapers/), or the built-in id. */
+  /** URL the TV loads (served by the agent under /wallpapers/), or the built-in id ('' for photos/engine). */
   src: string;
   thumb: string | null;
   source: 'wallpaper-engine' | 'upload' | 'url' | 'builtin' | 'folder';
@@ -85,6 +87,8 @@ export interface DecorConfig {
   defaultSeconds: number;
   /** Extra folder to scan for Wallpaper Engine items (besides the Steam libraries). */
   wallpaperEngineDir: string;
+  /** The owner's own pick: plays instead of what the rules pick, until set back to automatic (null). */
+  chosenSceneId?: string | null;
 }
 
 /** A scene resolved for playback on the TV. */
@@ -102,8 +106,8 @@ export interface DecorState {
   active: boolean;
   reason: 'idle' | 'manual' | null;
   scene: ResolvedScene | null;
-  /** What would play right now (for the Decor tab / phone), and why. */
-  suggested: { sceneId: string; sceneName: string; rule: string | null } | null;
+  /** What would play right now (for the Decor tab / phone), and why: the owner's pick, a rule or the default. */
+  suggested: { sceneId: string; sceneName: string; rule: string | null; chosen: boolean } | null;
   scenes: { id: string; name: string; thumb: string | null }[];
   idle: { enabled: boolean; minutes: number };
   /** Context used by the rules, for display. */
@@ -125,6 +129,7 @@ export function defaultDecor(): DecorConfig {
     defaultSceneId: 'drift',
     defaultSeconds: 60,
     wallpaperEngineDir: '',
+    chosenSceneId: null,
     playlists: [
       {
         id: 'calm',

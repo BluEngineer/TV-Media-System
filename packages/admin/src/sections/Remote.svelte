@@ -127,4 +127,10 @@
     letter-spacing: 0.12em;
     color: var(--accent);
   }
+
+  @media (max-width: 760px) {
+    .code {
+      flex-wrap: wrap;
+    }
+  }
 </style>

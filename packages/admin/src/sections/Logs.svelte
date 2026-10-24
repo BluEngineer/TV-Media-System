@@ -113,4 +113,17 @@
     color: var(--text-4);
     word-break: break-all;
   }
+
+  @media (max-width: 760px) {
+    .log {
+      height: calc(100vh - 16rem);
+    }
+    .line {
+      grid-template-columns: 4.5rem 3rem minmax(0, 1fr);
+    }
+    .msg {
+      grid-column: 1 / -1;
+      overflow-wrap: anywhere;
+    }
+  }
 </style>

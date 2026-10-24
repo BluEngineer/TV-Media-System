@@ -1,9 +1,10 @@
 <script lang="ts">
-  // More: Now Playing mini controls, sleep timer, accent colour, PC power,
-  // guest QR, alerts, links. Guests only see playback controls.
+  // More: Listen on this phone, Now Playing mini controls, sleep timer, accent colour,
+  // PC power, guest QR, alerts, links. Guests see listening and playback controls.
   import { formatClock, livePosition, type TvState } from '@tvos/shared';
   import { AccentPicker, Icon, type AgentClient } from '@tvos/ui';
   import { buzz } from '../lib/press';
+  import { listen, setSilence, startListening, stopListening } from '../lib/listen';
   import DecorSettings from '../components/DecorSettings.svelte';
   import { canInstall, fullscreenInBrowser, install, installed, setFullscreenInBrowser } from '../lib/appmode';
 
@@ -71,6 +72,23 @@
     }
   }
 
+  const listenLine = $derived(
+    !$listen.on
+      ? 'The TV’s sound on your earbuds. The room speakers go quiet meanwhile.'
+      : $listen.status === 'connecting'
+        ? 'Connecting…'
+        : $listen.status === 'waiting'
+          ? 'Listening · the TV isn’t playing anything right now'
+          : 'Listening · sound runs a little behind the picture',
+  );
+
+  function toggleListen(): void {
+    buzz();
+    // Started from the tap itself: Android only starts audio from a user gesture.
+    if ($listen.on) stopListening();
+    else void startListening(client);
+  }
+
   async function unpair(): Promise<void> {
     // Forget this phone on the TV too; otherwise its pairing cookie would sign it straight back in.
     await client.api('/api/session', { method: 'DELETE' }).catch(() => undefined);
@@ -103,6 +121,23 @@
 {/snippet}
 
 <div class="screen">
+  <!-- Earbuds: the PC's sound on this phone (owners and guests). -->
+  <section class="card">
+    <div class="h-label">Listen on this phone</div>
+    <p class="line muted small">{listenLine}</p>
+    <div class="two">
+      <button class="pbtn" class:primary={!$listen.on} onclick={toggleListen}>
+        <Icon name="headphones" size="1.125rem" />{$listen.on ? 'Stop listening' : 'Listen'}
+      </button>
+      {#if $listen.on}
+        <button class="pbtn" class:on={!$listen.silence} onclick={() => setSilence(!$listen.silence)}>
+          {$listen.silence ? 'Room speakers off' : 'Room speakers on'}
+        </button>
+      {/if}
+    </div>
+    {#if $listen.error}<p class="line small listen-err">{$listen.error}</p>{/if}
+  </section>
+
   {#if s.player.active}
     {@const p = s.player}
     {@const ppos = p.paused ? p.positionSec : p.positionSec + (now - (p.sampledAt - client.serverOffset())) / 1000}
@@ -207,16 +242,18 @@
         </div>
       {:else}
         <p class="line muted small">
-          Now it would show “{s.decor.suggested?.sceneName ?? '—'}”{s.decor.suggested?.rule ? ` (rule: ${s.decor.suggested.rule})` : ''}. {s.decor.idle.enabled
+          {s.decor.suggested?.chosen ? 'Your pick' : 'Now it would show'}: “{s.decor.suggested?.sceneName ?? '—'}”{s.decor.suggested?.rule ? ` (rule: ${s.decor.suggested.rule})` : ''}. {s.decor.idle.enabled
             ? `Starts by itself after ${s.decor.idle.minutes} min idle.`
             : 'Idle start is off.'}
         </p>
         <button class="pbtn primary" onclick={() => act({ t: 'decor.start' })}>Start decor</button>
       {/if}
       {#if s.decor.scenes.length > 1}
+        <!-- Choosing sets what plays (and switches a running scene); Automatic follows the rules. -->
         <div class="chips">
+          <button class="pbtn" class:on={!s.decor.suggested?.chosen} onclick={() => act({ t: 'decor.choose', sceneId: null })}>Automatic</button>
           {#each s.decor.scenes as sc (sc.id)}
-            <button class="pbtn" class:on={s.decor.active && s.decor.scene?.id === sc.id} onclick={() => act({ t: 'decor.start', sceneId: sc.id })}>{sc.name}</button>
+            <button class="pbtn" class:on={!!s.decor.suggested?.chosen && s.decor.suggested.sceneId === sc.id} onclick={() => act({ t: 'decor.choose', sceneId: sc.id })}>{sc.name}</button>
           {/each}
         </div>
       {/if}
@@ -374,6 +411,14 @@
   .inline {
     display: flex;
     gap: 0.5rem;
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  .listen-err {
+    color: var(--night-2);
   }
   .sync {
     display: flex;

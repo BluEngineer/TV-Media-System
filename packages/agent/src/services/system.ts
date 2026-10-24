@@ -9,11 +9,28 @@ import { createLog, errMsg } from '../log';
 
 const log = createLog('system');
 
+const ES_SYSTEM_REQUIRED = 0x1;
+const ES_DISPLAY_REQUIRED = 0x2;
+
 export class SystemService {
   /** Windows' screen-off time in seconds (the shorter of plugged-in and battery); 0 = never. */
   private screenOffSec = 0;
+  /** Last input that came through the agent (phone, remote, controller); Windows doesn't count it. */
+  private lastInput = 0;
 
   constructor(private ctx: Ctx) {}
+
+  /**
+   * Someone used the phone, remote or controller. Counts as using the PC: resets Windows'
+   * screen-off timer (at most every 10 s), which also wakes screens that were off, and ends
+   * "screens idle" right away.
+   */
+  activity(): void {
+    const now = Date.now();
+    if (now - this.lastInput > 10_000) win()?.SetThreadExecutionState(ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+    this.lastInput = now;
+    if (this.ctx.hub.s.system.screensIdle) this.checkScreensIdle();
+  }
 
   start(): void {
     this.refreshUrls();
@@ -35,10 +52,12 @@ export class SystemService {
 
   /**
    * A playing video in the TV window (even muted) holds the screens on. Once nobody has touched the
-   * PC for the screen-off time, the TV pauses its background videos so Windows can turn them off.
+   * PC (or the phone remote) for the screen-off time, the TV pauses its background videos so
+   * Windows can turn them off.
    */
   private checkScreensIdle(): void {
-    const idle = idleMs();
+    const winIdle = idleMs();
+    const idle = winIdle === null ? null : Math.min(winIdle, Date.now() - this.lastInput);
     const screensIdle = this.screenOffSec > 0 && idle !== null && idle >= this.screenOffSec * 1000 - 5_000;
     if (screensIdle === this.ctx.hub.s.system.screensIdle) return;
     log.info(screensIdle ? 'PC idle past the screen-off time: pausing background videos' : 'PC in use again');

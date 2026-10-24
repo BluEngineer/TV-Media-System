@@ -8,6 +8,8 @@
 //
 // Commands: ping, audio.list, audio.setDefault, audio.setVolume, audio.setMute,
 //           dpapi.protect, dpapi.unprotect, hid.start, hid.stop
+//
+// `tvos-helper.exe loopback` is a separate mode: raw PCM of what the PC plays, on stdout.
 
 using System;
 using System.Collections.Generic;
@@ -199,6 +201,137 @@ namespace Tvos
         {
             var ctx = Guid.Empty;
             Marshal.ThrowExceptionForHR(Volume(Get(id)).SetMute(mute, ref ctx));
+        }
+    }
+
+    // ───────────────────────────── Loopback capture ("Listen on phone") ─────────────────────────────
+    // `tvos-helper.exe loopback` records what the default output plays (Windows' loopback mode, no
+    // driver needed) and writes it to stdout as raw 16-bit stereo PCM at the device's rate. The first
+    // stderr line gives the format: "rate=48000 channels=2". Ends when stdin closes or the device goes.
+
+    [Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, int streamFlags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint padding);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closest);
+        [PreserveSig] int GetMixFormat(out IntPtr format);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr handle);
+        [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+
+    [Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devicePosition, out ulong qpcPosition);
+        [PreserveSig] int ReleaseBuffer(uint frames);
+        [PreserveSig] int GetNextPacketSize(out uint frames);
+    }
+
+    internal static class Loopback
+    {
+        const int AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000;
+        const uint AUDCLNT_BUFFERFLAGS_SILENT = 0x2;
+        static Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
+        static Guid IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+        static Guid SUBTYPE_FLOAT = new Guid("00000003-0000-0010-8000-00aa00389b71");
+
+        public static int Run()
+        {
+            var en = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            IMMDevice dev;
+            Marshal.ThrowExceptionForHR(en.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out dev));
+            object o;
+            var iid = IID_IAudioClient;
+            Marshal.ThrowExceptionForHR(dev.Activate(ref iid, 23, IntPtr.Zero, out o));
+            var client = (IAudioClient)o;
+            IntPtr fmt;
+            Marshal.ThrowExceptionForHR(client.GetMixFormat(out fmt));
+            int tag = (ushort)Marshal.ReadInt16(fmt, 0);
+            int channels = Marshal.ReadInt16(fmt, 2);
+            int rate = Marshal.ReadInt32(fmt, 4);
+            int bits = Marshal.ReadInt16(fmt, 14);
+            byte[] sub = new byte[16];
+            if (tag == 0xFFFE) Marshal.Copy(new IntPtr(fmt.ToInt64() + 24), sub, 0, 16);
+            bool isFloat = tag == 3 || (tag == 0xFFFE && new Guid(sub) == SUBTYPE_FLOAT);
+            if (!(isFloat && bits == 32) && bits != 16) throw new NotSupportedException("mix format " + bits + "-bit");
+
+            // 100 ms engine buffer; loopback is shared mode on the render endpoint.
+            Marshal.ThrowExceptionForHR(client.Initialize(0, AUDCLNT_STREAMFLAGS_LOOPBACK, 1000000, 0, fmt, IntPtr.Zero));
+            object cs;
+            var iidc = IID_IAudioCaptureClient;
+            Marshal.ThrowExceptionForHR(client.GetService(ref iidc, out cs));
+            var capture = (IAudioCaptureClient)cs;
+
+            Console.Error.WriteLine("rate=" + rate + " channels=2");
+            Console.Error.Flush();
+            Stream output = Console.OpenStandardOutput();
+            bool running = true;
+            // The agent stops us by closing stdin.
+            var watcher = new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch { } running = false; });
+            watcher.IsBackground = true;
+            watcher.Start();
+
+            Marshal.ThrowExceptionForHR(client.Start());
+            float[] fbuf = new float[0];
+            short[] sbuf = new short[0];
+            byte[] outBuf = new byte[0];
+            while (running)
+            {
+                Thread.Sleep(5);
+                uint packet;
+                while (running)
+                {
+                    int hr = capture.GetNextPacketSize(out packet);
+                    if (hr != 0) { running = false; break; } // device gone: the agent restarts us
+                    if (packet == 0) break;
+                    IntPtr data;
+                    uint frames, flags;
+                    ulong devPos, qpc;
+                    if (capture.GetBuffer(out data, out frames, out flags, out devPos, out qpc) != 0) { running = false; break; }
+                    int samples = (int)frames * channels;
+                    int n = (int)frames * 4;
+                    if (outBuf.Length < n) outBuf = new byte[n];
+                    bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+                    if (silent) Array.Clear(outBuf, 0, n);
+                    else if (isFloat)
+                    {
+                        if (fbuf.Length < samples) fbuf = new float[samples];
+                        Marshal.Copy(data, fbuf, 0, samples);
+                        for (int f = 0; f < frames; f++)
+                            for (int c = 0; c < 2; c++)
+                            {
+                                float s = fbuf[f * channels + Math.Min(c, channels - 1)];
+                                int v = (int)Math.Round(Math.Max(-1f, Math.Min(1f, s)) * 32767f);
+                                outBuf[(f * 2 + c) * 2] = (byte)(v & 0xff);
+                                outBuf[(f * 2 + c) * 2 + 1] = (byte)((v >> 8) & 0xff);
+                            }
+                    }
+                    else
+                    {
+                        if (sbuf.Length < samples) sbuf = new short[samples];
+                        Marshal.Copy(data, sbuf, 0, samples);
+                        for (int f = 0; f < frames; f++)
+                            for (int c = 0; c < 2; c++)
+                            {
+                                short v = sbuf[f * channels + Math.Min(c, channels - 1)];
+                                outBuf[(f * 2 + c) * 2] = (byte)(v & 0xff);
+                                outBuf[(f * 2 + c) * 2 + 1] = (byte)((v >> 8) & 0xff);
+                            }
+                    }
+                    capture.ReleaseBuffer(frames);
+                    try { output.Write(outBuf, 0, n); output.Flush(); }
+                    catch { running = false; }
+                }
+            }
+            try { client.Stop(); } catch { }
+            return 0;
         }
     }
 
@@ -418,6 +551,7 @@ namespace Tvos
         [STAThread]
         static int Main(string[] args)
         {
+            if (args.Length > 0 && args[0] == "loopback") return Loopback.Run();
             stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = false };
             var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             Write(new Dictionary<string, object> { { "event", "ready" }, { "version", 1 } });

@@ -171,6 +171,8 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.decor.stopDecor();
     case 'decor.next':
       return ctx.decor.next();
+    case 'decor.choose':
+      return ctx.decor.choose(msg.sceneId);
     case 'spotify.transfer':
       return ctx.spotify.transferHere();
     case 'game.launch':
@@ -195,6 +197,7 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
     case 'shell.activity':
     case 'shell.media':
     case 'shell.log':
+    case 'shell.engine':
       return; // handled in ws.ts
   }
   log.warn('Unhandled message', { t: (msg as { t: string }).t, from: who.deviceId });

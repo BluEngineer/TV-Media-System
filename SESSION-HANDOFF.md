@@ -58,6 +58,43 @@ Bas tested the clip cache during his limit break: works.
 - **Verified:** downloads (Tonight 30 MB and Girl Like Me 24 MB in ~10 s each); `/musicvideo/qRAJowgHqxA.webm` answers 206 `video/webm` with working seeks.
 - **Not verified:** the TV actually playing a cached clip, including the growing-file case while a clip still downloads.
 
+### Later additions
+- `2865b63`: the screens can turn off when idle (`system.screensIdle` pauses background videos); F11 full screen, which child windows follow.
+- **Listen on this phone**, uncommitted at the time of writing:
+  - `services/mirror.ts`, `TvosHelper.cs` loopback mode, `phone/src/lib/listen.ts`, a button on the Remote tab.
+  - Verified with a test client: the stream arrives, and the room mutes and unmutes.
+  - Bas verified it on their phone ("works amazingly"); the button moved to the More tab. Not built: Bluetooth "Headphones" output in the Quick panel (offered as a follow-up).
+- **Advanced Settings on the phone** (uncommitted): below 760px the sidebar becomes a top bar with scrolling section chips; forms stack, tables scroll sideways. More → Advanced settings already links there. Not checked on a real phone yet.
+- **Wallpaper Engine in Decor** (uncommitted):
+  - Scans workshop items, `myprojects` and the bundled `defaultprojects`. Video/web items are copied in as before. Scenes and presets become kind `engine`: `project` points at their project.json, and Wallpaper Engine draws them. Applications (.exe) are skipped.
+  - On the TV, `Wallpaper.svelte` shows the preview image and sends `shell.engine {id}`. `services/wallpaperengine.ts` runs `wallpaper64.exe -control openWallpaper -file … -playInWindow "TVOS Decor"`, makes the window (class `WPEOverlappedWallpaper`) borderless and fits it to the TV's monitor. Then, every second, it raises it to the top of the normal windows and puts the TV window directly below it. The TV window keeps focus, so remote keys still end ambient mode.
+  - Wallpaper Engine ignores topmost on its window (SetWindowPos reports success but WS_EX_TOPMOST never sticks), so the TV window loses topmost instead and gets it back on close. Switching reuses the same window, but Wallpaper Engine resizes it each time, which `pin()` corrects.
+  - Bug fixed: the effect first tracked the whole wallpaper object, which is new on every state patch, so it sent show/close several times a second and the TV flickered. It now tracks only the wanted id, and the agent keeps just the latest request (no backlog).
+  - **Verified:** open in ~45 ms; with nothing else open, the scene fills the TV and animates; the window stays put for 8 s; remote Back closes it in ~100 ms; the TV is topmost again afterwards.
+  - **Not verified:** the HWND_TOP raise. In the last test, Stremio (paused behind the TV) covered the wallpaper. Test with an app open behind the TV, and never while Bas is watching something.
+  - **Subscriptions sync by themselves** (`library.syncWallpaperEngine`). It runs at agent start, every 5 minutes, and whenever Decor Studio loads (`GET /api/decor`), one sync at a time.
+    - Every workshop item and own project becomes an `engine` entry (video/web too; copying stays a manual choice in the import panel). Bundled defaults are opt-in.
+    - Removing one adds its folder to `wallpapers/_we-hidden.json`; adding it again by hand clears that. Entries whose folder vanished (unsubscribed) are dropped.
+    - Library cards have **New scene** (creates and saves a scene with that wallpaper).
+  - Cleanup: the "Extra folder" pointed at `.data/test-fixtures/we` (an earlier test) and was cleared. The demo "Evening" playlist still names `we-111` (Slow Gradient, a fixture that had already gone from the library); resolve() skips it.
+  - **Black bar at the top (fixed):** Wallpaper Engine draws into a child window (`WPEDesktopDX11Window`) that stayed at (8, 31), where its title bar used to end. `pin()` now also pins the first child window to the whole window; verified live on the TV.
+- **Widget layer** (uncommitted; needs a TV app restart for the main-process part):
+  - `components/Widgets.svelte` draws the clock, weather and hint from a plain `WidgetSpec`; future widgets go there too.
+  - Ambient draws it inline, except over a Wallpaper Engine wallpaper. Then it sends the spec through `bridge.widgets()` to a transparent, click-through, unfocusable, always-on-top window (`setWidgets()` in `main.ts`, page `/tv/?widgets=1` → `WidgetsApp.svelte`). That window sits above Wallpaper Engine's window; `main`'s focus handler calls `moveTop()` on it.
+  - An older TV app without `widgets` in its preload keeps drawing them inline.
+  - Decor Studio: choosing a Wallpaper Engine wallpaper as a scene's content (or New scene) turns clock and weather off; they can be turned back on.
+  - Verified on the TV after Bas restarted the TV app, with the Moon wallpaper: the widget window is up, topmost and click-through. `WindowFromPoint` at the TV centre is Wallpaper Engine's `WPEDesktopDX11Window`, so trackpad moves and clicks reach the wallpaper. It keeps animating (Wallpaper Engine's "pause when fullscreen" doesn't fire), and remote Back exits in ~100 ms.
+  - The widget window keeps its title "TV widgets" (`page-title-updated` prevented); this takes effect at the next TV app restart.
+- **"Zoomed in, blurry, frozen" wallpapers (fixed):**
+  - Cause: `system.screensIdle` came on while Bas used only the phone remote. That input goes through the agent, and Windows doesn't count it. The TV then closed Wallpaper Engine and showed the 640×360 preview, cropped and stretched.
+  - Now Wallpaper Engine items ignore `hold`; it doesn't keep screens awake anyway.
+  - The fallback shows the whole preview on a blurred copy.
+  - Phone, remote and controller input (`decor.activity()` → `system.activity()`) counts as use. It resets Windows' screen-off timer with `SetThreadExecutionState(ES_DISPLAY_REQUIRED)` at most every 10 s and keeps `screensIdle` off.
+  - Not verified end to end: that needs waiting out the screen-off time.
+- **Your pick in Decor** (uncommitted): `decor.chosenSceneId` overrides the rules until set back to Automatic (`decor.choose {sceneId|null}`). `pick()` returns `chosen`, and so does `state.decor.suggested`.
+  - TV Decor tab: OK on a card chooses (it doesn't start); an "Automatic" card goes back to the rules; Start decor plays the pick. The phone's More card chips choose too, and Decor Studio's Scenes tab has Make my pick / Back to rules.
+  - Verified on a browser copy of the TV page and through the agent.
+
 ### Why the clip cache
 
 When the TV streamed straight from googlevideo, it failed often:

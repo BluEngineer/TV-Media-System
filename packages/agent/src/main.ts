@@ -20,6 +20,7 @@ import { WsHub } from './server/ws';
 import { createServer } from './server/http';
 import { PanelService } from './services/panel';
 import { AudioService } from './services/audio';
+import { AudioMirrorService } from './services/mirror';
 import { NightService } from './services/night';
 import { AppService } from './services/apps';
 import { ForegroundService } from './services/foreground';
@@ -91,6 +92,7 @@ async function main(): Promise<void> {
   ctx.foreground = new ForegroundService(ctx);
   ctx.panel = new PanelService(ctx);
   ctx.audio = new AudioService(ctx);
+  ctx.mirror = new AudioMirrorService(ctx);
   ctx.night = new NightService(ctx);
   ctx.controller = new ControllerService(ctx);
   ctx.sleep = new SleepService(ctx);
@@ -130,6 +132,7 @@ async function main(): Promise<void> {
   await step('foreground', () => ctx.foreground.start());
   await step('panel', () => ctx.panel.start());
   await step('audio', () => ctx.audio.start());
+  await step('mirror', () => ctx.mirror.start());
   await step('night', () => ctx.night.start());
   await step('controller', () => ctx.controller.start());
   await step('scheduler', () => ctx.scheduler.start());

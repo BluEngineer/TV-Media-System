@@ -1,7 +1,8 @@
-// Ambient / idle mode and Decor Studio (§5.14, §5.15). Picks a scene by rules
-// (time window, sun, weekday, weather, season, holidays), starts it after the
-// idle timeout or on request (TV, phone), applies the scene's picture preset and
-// restores the previous one when anything is pressed.
+// Ambient / idle mode and Decor Studio (§5.14, §5.15). Plays the owner's own pick, or
+// picks a scene by rules (time window, sun, weekday, weather, season, holidays),
+// starts it after the idle timeout or on request (TV, phone), applies the scene's
+// picture preset and restores the previous one when anything is pressed. Keeps
+// Wallpaper Engine subscriptions mirrored into the wallpaper library.
 
 import { createRequire } from 'node:module';
 import {
@@ -20,6 +21,7 @@ import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { idleMs } from '../win/windows';
 import { WallpaperLibrary } from './wallpapers';
+import { WallpaperEngineWindow } from './wallpaperengine';
 import { parseHHMM } from './night';
 
 const log = createLog('decor');
@@ -109,11 +111,14 @@ export function ruleMatches(rule: Rule, c: DecorContext): boolean {
 
 export class DecorService {
   readonly library = new WallpaperLibrary();
+  private readonly engine: WallpaperEngineWindow;
   private timer: NodeJS.Timeout | null = null;
   private lastActivity = Date.now();
   private previousPreset: string | null = null;
 
-  constructor(private ctx: Ctx) {}
+  constructor(private ctx: Ctx) {
+    this.engine = new WallpaperEngineWindow(ctx, () => this.library.engineExe());
+  }
 
   private cfg(): DecorConfig {
     return this.ctx.decorStore.get();
@@ -125,15 +130,26 @@ export class DecorService {
     void this.library.ensureBuiltinThumbs().then(() => this.publish());
     this.ctx.decorStore.on('change', () => this.publish());
     this.timer = setInterval(() => this.tick(), 10_000);
+    this.engine.cleanup();
+    void this.syncEngine();
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
+    this.engine.closeNow();
+  }
+
+  /** The TV reached a Wallpaper Engine wallpaper in the running scene (null: it moved on). */
+  showEngine(id: string | null): void {
+    const project = id && this.ctx.hub.s.decor.active ? this.library.engineProject(id) : null;
+    if (id && !project) log.warn('Wallpaper Engine wallpaper unavailable', { id });
+    this.engine.show(project);
   }
 
   /** Any user input anywhere (phone, controller, TV) resets the idle timer. */
   activity(): void {
     this.lastActivity = Date.now();
+    this.ctx.system?.activity();
   }
 
   context(now = new Date()): DecorContext {
@@ -155,14 +171,43 @@ export class DecorService {
     };
   }
 
-  /** The scene the rules pick right now (first enabled matching rule, else the default). */
-  pick(now = new Date()): { sceneId: string; rule: Rule | null } {
-    const c = this.context(now);
+  /** The scene that plays right now: the owner's pick, else the first enabled matching rule, else the default. */
+  pick(now = new Date()): { sceneId: string; rule: Rule | null; chosen: boolean } {
     const cfg = this.cfg();
+    if (cfg.chosenSceneId && cfg.scenes.some((s) => s.id === cfg.chosenSceneId)) return { sceneId: cfg.chosenSceneId, rule: null, chosen: true };
+    const c = this.context(now);
     for (const r of cfg.rules) {
-      if (r.enabled && cfg.scenes.some((s) => s.id === r.sceneId) && ruleMatches(r, c)) return { sceneId: r.sceneId, rule: r };
+      if (r.enabled && cfg.scenes.some((s) => s.id === r.sceneId) && ruleMatches(r, c)) return { sceneId: r.sceneId, rule: r, chosen: false };
     }
-    return { sceneId: cfg.scenes.some((s) => s.id === cfg.defaultSceneId) ? cfg.defaultSceneId : (cfg.scenes[0]?.id ?? ''), rule: null };
+    return { sceneId: cfg.scenes.some((s) => s.id === cfg.defaultSceneId) ? cfg.defaultSceneId : (cfg.scenes[0]?.id ?? ''), rule: null, chosen: false };
+  }
+
+  /** The owner picks a scene (null: back to the rules). A running scene switches right away. */
+  async choose(sceneId: string | null): Promise<void> {
+    if (sceneId && !this.cfg().scenes.some((s) => s.id === sceneId)) throw new Error('Unknown scene');
+    this.ctx.decorStore.update((d) => {
+      d.chosenSceneId = sceneId;
+    });
+    const s = this.ctx.hub.s;
+    if (s.decor.active) await this.startDecor(s.decor.reason ?? 'manual', this.pick().sceneId);
+  }
+
+  private lastSync = 0;
+  private syncing: Promise<void> | null = null;
+
+  /** Mirrors Wallpaper Engine subscriptions into the library (new ones appear, unsubscribed ones go). One at a time. */
+  syncEngine(): Promise<void> {
+    this.syncing ??= (async () => {
+      this.lastSync = Date.now();
+      try {
+        if (await this.library.syncWallpaperEngine(this.cfg().wallpaperEngineDir)) this.publish();
+      } catch (e) {
+        log.warn('Wallpaper Engine sync failed', { error: errMsg(e) });
+      } finally {
+        this.syncing = null;
+      }
+    })();
+    return this.syncing;
   }
 
   resolve(sceneId: string): ResolvedScene | null {
@@ -191,7 +236,7 @@ export class DecorService {
     this.ctx.hub.update((s) => {
       s.decor.scenes = cfg.scenes.map((sc) => ({ id: sc.id, name: sc.name, thumb: this.sceneThumb(sc.id) }));
       s.decor.idle = { ...cfg.idle };
-      s.decor.suggested = pick.sceneId ? { sceneId: pick.sceneId, sceneName, rule: pick.rule?.name ?? null } : null;
+      s.decor.suggested = pick.sceneId ? { sceneId: pick.sceneId, sceneName, rule: pick.rule?.name ?? null, chosen: pick.chosen } : null;
       s.decor.context = { weather: c.weather, season: c.season, sun: c.sun.includes('golden') ? 'golden' : c.sun[0], holidays: c.holidays };
       // Keep a running scene's content fresh when it is edited.
       if (s.decor.active && s.decor.scene) s.decor.scene = this.resolve(s.decor.scene.id) ?? s.decor.scene;
@@ -200,6 +245,7 @@ export class DecorService {
 
   private tick(): void {
     this.publish();
+    if (Date.now() - this.lastSync > 5 * 60_000) void this.syncEngine();
     const s = this.ctx.hub.s;
     const idle = this.cfg().idle;
     if (s.decor.active) {
@@ -251,6 +297,7 @@ export class DecorService {
       st.decor.scene = null;
     });
     this.ctx.shell.send({ cmd: 'ambient', on: false });
+    this.engine.show(null);
     this.activity();
     const prev = this.previousPreset;
     this.previousPreset = null;

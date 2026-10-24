@@ -103,7 +103,7 @@ export class WsHub implements ShellBridge {
     }
     if (role === 'guest' && this.expired(client)) return;
     // Any real input (phone, TV) counts as activity for the ambient idle timer.
-    if (msg.t !== 'shell.heartbeat' && msg.t !== 'shell.screen' && msg.t !== 'shell.media' && msg.t !== 'shell.log' && msg.t !== 'ping') this.ctx.decor?.activity();
+    if (msg.t !== 'shell.heartbeat' && msg.t !== 'shell.screen' && msg.t !== 'shell.media' && msg.t !== 'shell.log' && msg.t !== 'shell.engine' && msg.t !== 'ping') this.ctx.decor?.activity();
 
     if (role === 'shell') {
       // A secondary (browser preview) TV next to the Electron one only listens.
@@ -156,6 +156,8 @@ export class WsHub implements ShellBridge {
       });
     } else if (msg.t === 'shell.media') {
       this.onShellMedia(msg.media);
+    } else if (msg.t === 'shell.engine') {
+      this.ctx.decor.showEngine(msg.id);
     } else if (msg.t === 'shell.log') {
       tvLog[msg.level === 'warn' ? 'warn' : 'info'](String(msg.msg).slice(0, 300), msg.data);
     }

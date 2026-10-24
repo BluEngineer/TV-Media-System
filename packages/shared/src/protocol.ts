@@ -55,6 +55,8 @@ export type ClientMessage =
   | { t: 'decor.start'; sceneId?: string; id?: number }
   | { t: 'decor.stop'; id?: number }
   | { t: 'decor.next'; id?: number }
+  /** Pick the scene yourself (null: back to the rules); a running scene switches right away. */
+  | { t: 'decor.choose'; sceneId: string | null; id?: number }
   | { t: 'spotify.transfer'; id?: number }
   | { t: 'game.launch'; name: string; id?: number }
   | { t: 'shell.hello'; hwnd: number | null; pid: number | null; version: string; id?: number }
@@ -64,6 +66,8 @@ export type ClientMessage =
   | { t: 'shell.media'; media: ShellMedia | null }
   /** A diagnostic from the TV page (e.g. a video that won't play) for the agent's log. */
   | { t: 'shell.log'; level: 'info' | 'warn'; msg: string; data?: Record<string, unknown> }
+  /** Ambient mode reached a Wallpaper Engine wallpaper (or left it: null); the agent shows it over the TV. */
+  | { t: 'shell.engine'; id: string | null }
   | { t: 'ping'; id?: number };
 
 /** What's playing in a shell child window (YouTube TV), read from its page. */
@@ -127,4 +131,5 @@ export const SHELL_ONLY: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage
   'shell.activity',
   'shell.media',
   'shell.log',
+  'shell.engine',
 ]);

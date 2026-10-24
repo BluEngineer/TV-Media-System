@@ -1,6 +1,7 @@
 <script lang="ts">
   // Advanced Settings (§5.8): dense desktop window, used occasionally (often over
-  // TeamViewer or from a laptop via Tailscale). Owner only.
+  // TeamViewer or from a laptop via Tailscale). Owner only. On a phone (opened from the
+  // remote's More tab) the sidebar becomes a top bar with a scrolling row of sections.
   import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
   import { applyAccent, createClient, Pairing } from '@tvos/ui';
@@ -93,10 +94,19 @@
     }
   }
 
+  let nav = $state<HTMLElement>();
+
   function go(id: string): void {
     section = id;
     history.replaceState(null, '', `#${id}`);
+    window.scrollTo(0, 0);
   }
+
+  // Narrow screens: keep the chosen section's chip in view in the scrolling row.
+  $effect(() => {
+    void section;
+    nav?.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  });
 
   $effect(() => {
     if ($st?.ui.accent) applyAccent($st.ui.accent);
@@ -140,7 +150,7 @@
           <span>Advanced Settings</span>
         </div>
       </div>
-      <nav>
+      <nav bind:this={nav}>
         {#each SECTIONS as s (s.id)}
           <button class:active={section === s.id} onclick={() => go(s.id)}>
             {s.name}
@@ -343,5 +353,57 @@
   .toast.err {
     border-color: rgba(255, 107, 90, 0.6);
     color: #ffb4aa;
+  }
+
+  @media (max-width: 760px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto 1fr;
+    }
+    aside {
+      z-index: 10;
+      height: auto;
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      padding: 0.75rem 1rem 0.5rem;
+    }
+    nav {
+      flex-direction: row;
+      overflow-x: auto;
+      scrollbar-width: none;
+      gap: 0.375rem;
+      padding: 0 1rem 0.75rem;
+    }
+    nav button {
+      flex: none;
+      gap: 0.375rem;
+      height: 2.25rem;
+      border: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    nav button.active {
+      border-color: var(--accent);
+    }
+    .foot {
+      display: none;
+    }
+    main {
+      padding: 1rem 1rem 7rem;
+    }
+    .savebar {
+      left: 0.75rem;
+      right: 0.75rem;
+      bottom: 0.75rem;
+    }
+    .savebar span {
+      flex: 1;
+    }
+    .toasts {
+      left: 0.75rem;
+      right: 0.75rem;
+      bottom: 5rem;
+    }
   }
 </style>

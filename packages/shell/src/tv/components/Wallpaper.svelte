@@ -1,7 +1,13 @@
+<script lang="ts" module>
+  /** The item that owns the Wallpaper Engine window (crossfades overlap the old and new item). */
+  let engineOwner: object | null = null;
+</script>
+
 <script lang="ts">
   // One ambient item: video loop, sandboxed web wallpaper, still image or photo
-  // slideshow (slow Ken Burns pan), or a built-in generative scene. Motion is
-  // transforms/opacity only so it stays cheap at 4K on the UHD 630.
+  // slideshow (slow Ken Burns pan), a built-in generative scene, or a Wallpaper Engine
+  // scene (Wallpaper Engine draws it over this window; its preview shows here meanwhile).
+  // Motion is transforms/opacity only so it stays cheap at 4K on the UHD 630.
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { Wallpaper } from '@tvos/shared';
@@ -23,6 +29,24 @@
     if (!videoEl) return;
     if (hold) videoEl.pause();
     else void videoEl.play().catch(() => undefined);
+  });
+
+  // Wallpaper Engine: ask the agent to put it over the TV while this item is current. Not
+  // closed when held: it doesn't keep the screens awake (only video elements do), and closing
+  // it left the stretched preview image on screen. Only the wanted id is tracked: the
+  // wallpaper object is a new one on every state update.
+  const me = {};
+  const engineWant = $derived(w.kind === 'engine' ? w.id : undefined);
+  $effect(() => {
+    const want = engineWant;
+    if (want === undefined) return;
+    engineOwner = me;
+    client.send({ t: 'shell.engine', id: want });
+  });
+  onMount(() => () => {
+    if (engineOwner !== me) return;
+    engineOwner = null;
+    client.send({ t: 'shell.engine', id: null });
   });
 
   // Photo-folder wallpapers cycle their own images inside the item's time.
@@ -68,6 +92,12 @@
     <video class="fill" bind:this={videoEl} src={w.src} autoplay muted playsinline loop={seconds > 0} onended={() => onended?.()}></video>
   {:else if w.kind === 'web'}
     <iframe class="fill web" title={w.name} src={w.src} sandbox="allow-scripts" tabindex="-1" referrerpolicy="no-referrer"></iframe>
+  {:else if w.kind === 'engine'}
+    <!-- Only seen while Wallpaper Engine opens (or if it can't): the small preview, whole, on a blurred copy. -->
+    {#if w.thumb}
+      <img class="fill engine-bg" src={w.thumb} alt="" />
+      <img class="fill engine-fg" src={w.thumb} alt="" />
+    {/if}
   {:else if w.kind === 'image'}
     <img class="fill kb" src={w.src} alt="" />
   {:else if w.kind === 'photos'}
@@ -115,6 +145,13 @@
     height: 100%;
     object-fit: cover;
     border: 0;
+  }
+  .engine-bg {
+    filter: blur(2.5rem) brightness(0.55);
+    transform: scale(1.15);
+  }
+  .engine-fg {
+    object-fit: contain;
   }
   .web {
     pointer-events: none;

@@ -1,11 +1,13 @@
 <script lang="ts">
   // Ambient / decor mode (§5.14): plays the scene's items with long crossfades,
-  // optional clock and weather overlay. Left/right skip; anything else exits.
+  // with widgets on top (clock, weather). Left/right skip; anything else exits.
   import { onMount, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import type { TvState } from '@tvos/shared';
   import type { AgentClient } from '@tvos/ui';
   import Wallpaper from '../components/Wallpaper.svelte';
+  import Widgets from '../components/Widgets.svelte';
+  import { bridge, type WidgetSpec } from '../lib/bridge';
   import { pushHandler } from '../lib/nav';
 
   interface Props {
@@ -88,10 +90,7 @@
     });
   });
 
-  let now = $state(new Date());
-
   onMount(() => {
-    const clock = setInterval(() => (now = new Date()), 1000);
     const hideHint = setTimeout(() => (hint = false), 5000);
     const off = pushHandler((a) => {
       if (a === 'left' || a === 'right') {
@@ -103,14 +102,27 @@
     });
     return () => {
       off();
-      clearInterval(clock);
       clearTimeout(timer);
       clearTimeout(hideHint);
+      if (canWidgets) bridge?.widgets(null);
     };
   });
 
-  const time = $derived(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
-  const date = $derived(now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }));
+  const spec = $derived<WidgetSpec>({
+    clock: scene?.clock ?? 'none',
+    weather: scene?.weather && s.system.weather ? { tempC: s.system.weather.tempC, label: s.system.weather.label } : null,
+    hint: hint ? `${scene?.name ?? 'Decor'} · ←/→ next · any button to return` : null,
+  });
+  // A Wallpaper Engine wallpaper covers this window, so its widgets go to their own window on
+  // top. (An older TV app without the widget window keeps them here.)
+  const canWidgets = typeof bridge?.widgets === 'function';
+  const overEngine = $derived(canWidgets && current?.wallpaper.kind === 'engine');
+  // Sent only when the content changes (state updates arrive several times a second).
+  const widgetKey = $derived(overEngine ? JSON.stringify(spec) : '');
+  $effect(() => {
+    const key = widgetKey;
+    if (canWidgets) untrack(() => bridge?.widgets(key ? (JSON.parse(key) as WidgetSpec) : null));
+  });
 </script>
 
 <!-- A click ends ambient mode, like any button (pointer movement doesn't: remote sessions jitter). -->
@@ -124,20 +136,8 @@
     {/key}
   {/if}
 
-  {#if scene && (scene.clock !== 'none' || scene.weather)}
-    <div class="overlay" class:large={scene.clock === 'large'}>
-      {#if scene.clock !== 'none'}
-        <span class="time num">{time}</span>
-        <span class="date">{date}</span>
-      {/if}
-      {#if scene.weather && s.system.weather}
-        <span class="weather num">{s.system.weather.tempC}° {s.system.weather.label}</span>
-      {/if}
-    </div>
-  {/if}
-
-  {#if hint}
-    <div class="hint" transition:fade={{ duration: 600 }}>{scene?.name ?? 'Decor'} · ←/→ next · any button to return</div>
+  {#if !overEngine}
+    <Widgets {spec} />
   {/if}
 </div>
 
@@ -151,49 +151,5 @@
   .layer {
     position: absolute;
     inset: 0;
-  }
-  .overlay {
-    position: absolute;
-    left: 5rem;
-    bottom: 4rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    color: rgba(255, 255, 255, 0.92);
-    text-shadow: 0 0.25rem 2rem rgba(0, 0, 0, 0.55);
-  }
-  .overlay .time {
-    font-size: 4.5rem;
-    font-weight: 600;
-    letter-spacing: -0.04em;
-    line-height: 1;
-  }
-  .overlay .date,
-  .overlay .weather {
-    font-size: 1.375rem;
-    font-weight: 500;
-    color: rgba(255, 255, 255, 0.75);
-  }
-  .overlay.large {
-    left: 0;
-    right: 0;
-    bottom: auto;
-    top: 50%;
-    transform: translateY(-50%);
-    align-items: center;
-  }
-  .overlay.large .time {
-    font-size: 14rem;
-  }
-  .overlay.large .date {
-    font-size: 2rem;
-  }
-  .hint {
-    position: absolute;
-    right: 3rem;
-    top: 2.5rem;
-    font-size: 1rem;
-    letter-spacing: 0.04em;
-    color: rgba(255, 255, 255, 0.55);
   }
 </style>

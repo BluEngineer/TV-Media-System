@@ -50,6 +50,8 @@ export interface AudioState {
   gameAudio: AudioOutput;
   devices: AudioDevice[];
   mapped: Record<AudioOutput, string | null>;
+  /** "Listen on phone": phones receiving the PC's sound, and whether the room speakers are silenced for them. */
+  mirror: { listeners: number; silenced: boolean };
 }
 
 export type NightMethod = 'tone' | 'temperature';
@@ -362,6 +364,7 @@ export function initialState(): TvState {
       gameAudio: 'tv',
       devices: [],
       mapped: { speakerset: null, tv: null },
+      mirror: { listeners: 0, silenced: false },
     },
     night: {
       enabled: true,
