@@ -8,7 +8,7 @@ import { DEFAULT_APPS, DEFAULT_HERO, type AppEntry, type AppTile } from '@tvos/s
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { resolveCommand, expandEnv } from '../win/tools';
-import { bringToTv, closeWindow, findWindow, focusWindow, topLevelWindows } from '../win/windows';
+import { bringToTv, closeWindow, findWindow, focusWindow, minimizeOnTv, topLevelWindows } from '../win/windows';
 import { StremioNav } from './stremionav';
 
 const log = createLog('apps');
@@ -134,7 +134,7 @@ export class AppService {
       tint: app.tint ?? ['#2a2f3a', '#15181e'],
       available,
       running: false,
-      art: this.ctx.art?.artFor(app.id) ?? { hero: null, hero4k: null, heroBlur: null, logo: null, grid: null, colors: [] },
+      art: this.ctx.art?.artFor(app.id) ?? { hero: null, hero4k: null, heroBlur: null, logo: null, grid: null, cover: null, colors: [] },
     };
   }
 
@@ -194,13 +194,25 @@ export class AppService {
           this.ctx.tv.focusLauncher();
           return;
         }
+        if (app.id === 'stremio' && action?.startsWith('episode:')) {
+          // A new episode of a series in the library: its streams ("episode:tt0903747:2:5").
+          const [, id, season, episode] = action.split(':');
+          if (!this.executable(app)) throw new Error('Stremio is not installed');
+          return this.openInApp(app, this.ctx.stremio.episodeLink(id, Number(season), Number(episode)));
+        }
+        if (app.id === 'stremio' && action?.startsWith('detail:')) {
+          // A title from the library: its page in Stremio ("detail:series:tt0903747").
+          const [, type, ...rest] = action.split(':');
+          if (!this.executable(app)) throw new Error('Stremio is not installed');
+          return this.openInApp(app, this.ctx.stremio.detailLink(type, rest.join(':')));
+        }
         if (app.id === 'stremio' && action?.startsWith('resume')) {
           const wanted = action.split(':')[1];
           const cw = this.ctx.hub.s.continueWatching;
           const item = wanted ? cw.find((i) => i.id === wanted) : cw[0];
           if (item?.deepLink) {
             if (!this.executable(app)) throw new Error('Stremio is not installed');
-            return this.openInApp(app, item.deepLink);
+            return this.resumeStremio(app, item.id, item.deepLink);
           }
         }
         if (app.id === 'moonlight' && action === 'secondary') {
@@ -306,6 +318,25 @@ export class AppService {
     await this.showWhenOpen(app);
   }
 
+  /**
+   * Resume: Stremio's own Continue watching knows the stream used last and where it stopped, so
+   * ask its page for that (straight into the player). A stremio:// link can only open the
+   * episode's stream list, which is the fallback when Stremio runs without the debugging port.
+   */
+  private async resumeStremio(app: AppEntry, id: string, fallback: string): Promise<void> {
+    const running = findWindow({ exeNames: app.processNames });
+    if (!running) await this.launchExe(app); // started here, so with the debugging port
+    const how = await this.stremioNav.resume(id, running ? 6000 : 25_000);
+    if (how) {
+      log.info('Resumed in Stremio', { id, how });
+      const w = findWindow({ exeNames: app.processNames });
+      if (w) this.show(app, w.hwnd);
+      return;
+    }
+    log.info('Stremio did not answer; opening the episode page instead', { id });
+    return this.openInApp(app, fallback);
+  }
+
   openUri(uri: string): void {
     log.info('Open URI', { uri });
     spawn('explorer.exe', [uri], { detached: true, stdio: 'ignore' }).unref();
@@ -327,6 +358,14 @@ export class AppService {
         if (this.ctx.foreground.current?.exeName === 'explorer.exe') this.ctx.tv.focusLauncher();
       }, 700);
     }
+  }
+
+  /** Minimises the windows of known apps (Stremio, Spotify, the video player…) that sit on the TV, e.g. before decor. */
+  clearTv(): string[] {
+    const names = [...this.entries(), ...PSEUDO].filter((a) => a.type === 'exe' || a.type === 'uwp' || a.id === 'mpv').flatMap((a) => a.processNames ?? []);
+    const done = minimizeOnTv(names, this.ctx.shell.hwnd);
+    if (done.length) log.info('Minimised apps on the TV', { apps: done });
+    return done;
   }
 
   /** On Home: close the app in front unless it should keep running (§5.4). */

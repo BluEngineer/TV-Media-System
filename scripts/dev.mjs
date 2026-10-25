@@ -66,6 +66,8 @@ console.log('building web apps…');
 for (const ws of ['@tvos/shell', '@tvos/phone', '@tvos/admin']) {
   spawnSync('npm', ['run', 'build', '-w', ws], { cwd: root, env, shell: true, stdio: 'ignore' });
 }
+// The gaming PC's companion, served at /companion/ for its installer.
+spawnSync('node', ['packages/companion/build.mjs'], { cwd: root, env, shell: true, stdio: 'ignore' });
 run('tv', 'npx', ['vite', 'build', '--watch'], path.join(root, 'packages', 'shell'));
 run('phone', 'npx', ['vite', 'build', '--watch'], path.join(root, 'packages', 'phone'));
 run('admin', 'npx', ['vite', 'build', '--watch'], path.join(root, 'packages', 'admin'));

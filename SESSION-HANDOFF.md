@@ -15,7 +15,117 @@ TV OS is a custom TV front end for a Windows media PC: a Dell OptiPlex 3060 with
 
 All of it lives in one npm-workspaces monorepo at `C:\Users\Bas\Documents\CODE\TV Media System`. Development happens on Bas's own PC (not the OptiPlex), against a built-in mock panel and sample data.
 
-## Latest session (2026-10-23, afternoon): read this first
+## Latest session (2026-10-24): Gaming (the gaming PC on HDMI 2)
+
+**Not committed yet.** It builds on `9472a17`. `npm run check` passes (58 tests).
+
+**Setup right now:** there is no OptiPlex yet. This dev PC (hostname Thinkbook9000) *is* the gaming laptop: it drives the TV on HDMI 1 ("media") and runs the agent. HDMI 2 ("game") has nothing on it yet. So the companion and the agent run on the same PC; the agent detects that ("local") and raises the game over the TV window instead of switching inputs.
+
+### What was built
+
+| Part | Files |
+|---|---|
+| Shared types: `ScannedGame`, `LaunchSpec`, `GameEdit`, the companion protocol, `TvState.gaming`; `resolveLaunch()` (the scan's choice + owner edits → what starts); `AppArt.cover` | `shared/src/gaming.ts`, `state.ts`, `protocol.ts` (`gaming.play/quit/wake/rescan`) |
+| **Companion** (new package; Node 22+, no dependencies, bundled to `dist/tvos-companion.mjs`): an outgoing WebSocket to `/ws/companion?token=` with back-off, a ping every 25 s, and a single instance (lock on 127.0.0.1:8429). It sends hello (NICs and the MAC that reaches the TV), the library, and running games (tasklist every 4 s, matched to the process names the agent sends with `watch`). It handles scan / launch / quit / browse. Exit code 3 = not paired, which the VBS restart loop respects | `packages/companion/src/*` |
+| Scanners | `scan/steam.ts` (libraryfolders.vdf, appmanifest, binary `appinfo.vdf` v27–v29 in `scan/appinfo.ts`: type Game only, Windows launch entry), `scan/gog.ts` (registry via PowerShell JSON, `goggame-<id>.info` playTasks, DLC via dependsOn), `scan/epic.ts` (.item manifests), `scan/pick.ts` (launcher/junk names, biggest-real-exe fallback) |
+| Launch: detached spawn with cwd, Steam env (`SteamAppId`), store links only for an allowlist of schemes, UAC fallback via `Start-Process`, `DisplaySwitch.exe` modes, a one-off PowerShell window raiser (`focus.ts`) | `companion/src/launch.ts`, `focus.ts` |
+| Installer: `irm http://<tv>:8420/companion/install.ps1 \| iex` (the agent fills in its address). It installs Node via winget, copies to `%LOCALAPPDATA%\TVOS Companion`, pairs, registers logon task "TVOS Companion" → `wscript start-companion.vbs` (hidden, restarts on crash), with a Startup-shortcut fallback, and supports `-Uninstall` | `companion/install/*` |
+| Agent: `GamingService` handles pairing (6-digit code, 10 tries, token stored as SHA-256 in `gaming.json`), the companion socket (close 4401 unpaired / 4409 replaced), the library store, Play (wake → launch → HDMI 2, or raise locally), quit, back to the media input when the last game closes (ran > 10 s), and the art queue | `agent/src/services/gaming.ts`, `wol.ts` (magic packet to every LAN broadcast), `config/schema.ts` (`config.gaming`, `GamingFile`), `server/http.ts` (`/api/companion/pair`, `/companion/:file`, `/api/gaming/*`, the `/ws/companion` upgrade), `server/commands.ts` |
+| Art: new kind `cover` (600×900 box art → 400×600) and `fetchGameArt()` (Steam app id → exact SGDB game, else name search; hero + cover + logo). Game art ids are `game-<id>`; art changes republish games | `agent/src/services/art.ts` |
+| Decor: no idle ambient while the panel is on HDMI 2 or a game runs | `services/decor.ts` |
+| TV: Gaming tab. The hero shows the focused game's art and logo, the status line covers online / asleep · Play wakes it / waking / launch progress, and buttons give Play / Show game / Quit (press twice) / Wake. Below is a grid of covers, and OK on a cover plays it. Home draws the backdrop | `shell/src/tv/screens/GamingTab.svelte`, `Home.svelte`, `TopBar.svelte`, `lib/hero.ts` |
+| Phone: Apps tab → "Gaming · <PC>": status, Wake, Back to TV, and a cover grid → sheet with Play / Quit | `phone/src/components/GamingLibrary.svelte` |
+| Advanced Settings → Gaming: pair with the install command, PC details, rescan, wake, unpair. Settings: picture on the TV (auto / always HDMI 2 / leave), back on exit, the PC's screen mode, Wake-on-LAN + MAC + wait. Library: show/hide, rename, start with (as found / a program with found candidates + a folder browser on the PC / store link), art (cover/hero/logo search, upload, find automatically, search words). Add a game by hand | `admin/src/sections/Gaming.svelte` |
+| Tests | `companion/test/scan.test.ts` (fixtures built in a temp dir, incl. a binary appinfo writer), `companion/test/connection.test.ts`, `agent/test/gaming.test.ts` (fake companion over a real WebSocket), `shared/test` (resolveLaunch) |
+
+**Decision: next to Moonlight, not replacing it.** `games.ts` (Moonlight streaming, `s.games`, the Media tab row) is untouched. The direct-HDMI path is its own service and tab.
+
+### Verified on this PC
+- A real scan finds Cyberpunk 2077 (GOG) with exe `bin\x64\Cyberpunk2077.exe` and cwd `bin\x64`. REDprelauncher only appears as a candidate. Steam's only app here (Wallpaper Engine) is skipped as an "application", which shows the binary appinfo.vdf v29 parse works on the real file.
+- Paired a companion against the running agent. It connected over the LAN IP and was detected as local, and the library showed up. TV Gaming tab, phone sheet and admin section were checked in the browser pane. The folder browser lists `bin\x64` through the companion.
+- Live Play with a harmless stand-in exe (a copy of rundll32, no window): agent → companion → spawned → reply → stages "starting" → "started", and "last played" was recorded. The stand-in was removed afterwards.
+
+### Not verified
+- **Cyberpunk itself was not launched** (Spotify was playing on the TV). Press Play on it from the TV or phone.
+- No SteamGridDB key on this PC, so no art was fetched; the covers show the fallback.
+- Wake-on-LAN, HDMI 2 switching with a real second PC, the companion's window raiser on a remote PC, the logon task, and the installer end to end (only parse-checked; the served copy has the address filled in).
+
+### Later the same day (Bas's requests)
+- **Art chooser**:
+  - TV: "Change box art" in the hero, or Options/Menu/right-click on a cover → `overlays/GameArtPicker.svelte`.
+  - Phone: game sheet → "Change box art" → `components/ArtChooser.svelte`.
+  - Agent: `GET /api/gaming/games/:id/art-options?kind=cover|hero|logo&sgdb=&page=` returns the SGDB matches + images and the one in use; `POST …/art-pick {kind,url,sgdbId}` uses one and pins that SGDB game as `GameEdit.artGameId`. Renames keep the pin; new search words drop it.
+  - SGDB lists ask for still images only (`types=static`), covers portrait only; auto-pick prefers the plain "alternate" style. ArtMeta records per-kind `sources` so the chooser can mark "In use". Advanced Settings shows a game's options without searching first.
+- **Battle.net** (`companion/src/scan/battlenet.ts`):
+  - Found via uninstall entries (Blizzard Uninstaller `--uid=`) + `product.db`, read with a small protobuf reader: field 1 = install, with uid 1, code 2, settings 3 → path 1.
+  - Starts via `Battle.net.exe --exec="launch <code>"`, the new `defaultMode: 'store'` with `ScannedGame.storeLaunch`. Battle.net.exe never counts as "running".
+  - WoW flavours share a folder; `.flavor.info` in each `_flavour_` folder names its code.
+  - Verified on this PC, which has Battle.net with WoW Burning Crusade Anniversary (`wow_anniversary`) and "wowf" (`_forever_`, product.db only, shown as "World of Warcraft (forever)"; rename it in Advanced Settings if it has a proper name). Not verified: a real `--exec` launch.
+- **Games open on the TV display** (only for this multi-screen dev PC; Bas: "the final setup will only have 1 display"):
+  - `win/displays.ts` (koffi EnumDisplayDevices / EnumDisplaySettingsEx / ChangeDisplaySettingsEx) makes the TV's screen (the TV window's monitor) Windows' main display before a local game starts.
+  - It puts the old one back when the game closes, 3 min after a start with no game seen, or 60 s after an agent restart with no game running (`gaming.json` `restoreMain`). Setting: `gaming.tvMain` (Advanced Settings → Gaming → Several screens).
+  - Verified read-only that the binding sees the real layout (DISPLAY5 = TV at -1920,506; DISPLAY2 main). **The switch itself was not run**, since it would rearrange Bas's screens; pressing Play on Cyberpunk is the test.
+- **Fixed: the agent wouldn't start** ("remote is down"). `VideoCache`'s constructor deleted leftover `.dl.` music-video files without try/catch; a yt-dlp from a previous run (dev restarts don't end it) still held one, so every restart died with EPERM. Now it skips locked leftovers.
+- `npm run check`: 49 tests.
+
+### Then: Media tab, decor idle, tab order
+- **Tabs** are now Home, Decor, Gaming, Media, Photos (Bas). `TopBar.svelte`.
+- **Decor on idle** already existed and was already Home-only: `decor.ts` returns unless `shell.screen === 'home'` and the launcher is in front. Its 900 ms fade is in `Ambient.svelte`. New: TV Settings → "Decor when idle" (Off / 5 / 10 / 15 / 30 / 60 min) through the `decor.idle` message → `DecorService.setIdle()`, which also restarts the idle count.
+- **Media tab** rebuilt (`MediaTab.svelte`, `components/MediaCard.svelte`):
+  - a hero for the focused card, with its backdrop drawn by Home (`TabBackdrop`, shared with Gaming);
+  - rows: Continue watching, Recommended on YouTube, Your library (Stremio), Spotify rows, Live on Twitch, Moonlight, Videos.
+  - State: `TvState.feeds` (`shared/src/feeds.ts`).
+- **Stremio library:** `stremio.ts` `savedLibrary()` + `libraryRow()`. OK → `app.launch stremio` with `detail:<type>:<id>` → `stremio:///detail/<type>/<id>`. Verified live: 6 titles with posters, backdrops and years.
+- **YouTube:** `services/youtubefeed.ts` runs yt-dlp `--cookies-from-browser <browser> --flat-playlist -J :ytrec`, opt-in via `integrations.youtube.recommendFrom`. **Not tested with a real sign-in**: reading browser cookies was blocked in this session, which is right (it is Bas's login). Bas picks the browser and checks it.
+- **Spotify:**
+  - `refreshPicks()` / `picksFrom()` / `play(uri)` in `spotify.ts` (on top of the other session's uncommitted rate-limit work there).
+  - New scopes: `user-top-read user-read-recently-played playlist-read-private`. Live status is `needs-login` until Bas signs in again (Integrations shows "Sign in again…").
+  - New releases came back empty for this app (probably restricted too); the row hides when empty.
+- `npm run check`: 54 tests.
+
+### Then: Stremio extras and a real Resume
+- **New episodes** (`stremio.ts` `newEpisodes()`, `refreshEpisodes()`; Cinemeta `meta/series/<id>.json` per library series, cached 6 h). It picks the first episode after the last watched one (state.video_id) that aired in the last 30 days, else the next one within 14 days; season 0 is skipped. OK → `app.launch stremio episode:<id>:<s>:<e>`.
+  - Live: Cyberpunk: Edgerunners S2E1 (aired 20 Oct; Bas is at S1E3).
+- **Popular films / series** (`refreshPopular()`): Cinemeta `catalog/<type>/top.json`, which redirects to cinemeta-catalogs.strem.io. 20 each, posters cached, backdrops for the first 12, `inLibrary` flag.
+- **Resume actually plays** (Bas: OK on Continue watching only opened the page):
+  - `stremio:///detail/…/<videoId>` can only show the stream list.
+  - Stremio 5's page (web.stremio.com in WebView2) exposes `window.core.getState('continue_watching_preview')`, whose items carry `deepLinks.player`: an encoded last stream plus `?position=`.
+  - `StremioNav.resume(id)` (CDP `Runtime.evaluate`, awaitPromise) sets `location.hash` to that link, or to `metaDetailsStreams` when no stream is known. `AppService.resumeStremio()` starts Stremio first when needed (so it has the debugging port), waits up to 25 s for the core, else falls back to the old deep link.
+  - Read-only verified that 4 of 7 items have a player link. **Not pressed live** (it would start playback on Bas's TV).
+- `npm run check`: 56 tests.
+
+### Then: Gaming hero polish
+- **The SteamGridDB key** (Bas added it) triggered `queueMissingArt()` from `PUT /api/secrets`: all games got hero, cover and logo within seconds.
+- **Duplicate Fallout 4 fixed:** the registry's SteamPath (`c:/program files (x86)/steam`) and libraryfolders.vdf (`C:\Program Files (x86)\Steam`) differ in case only. `steamLibraries()` now dedupes case-insensitively, and `scanAll()` and the agent dedupe by game id.
+- **Descriptions** (`services/gamedesc.ts`): Steam `appdetails` short_description (Steam app id, else `storesearch` with an exact name match), else Wikipedia (search "<name> video game" → REST summary, about 280 chars). Cached in `gaming.json` `descriptions`; a miss is retried after a week; `GameEdit.description` overrides it.
+  - Live: Cyberpunk and Fallout 4 from Steam, both WoW entries from Wikipedia.
+- **`GameTile.launchLabel`** ("Starts through Steam / Battle.net", "Starts <exe> directly"): shown in the TV hero and the phone sheet. The hero logo is now max 46×13.5rem; the buttons and covers sit lower.
+- Battle.net uid `wowf` = **World of Warcraft: Forever** (Wikipedia), now in the known-names table.
+- The TV page was reloaded (`POST /api/tv/reload`) so the Media tab and the hero changes show. Bas had not seen them: the Electron page keeps the old bundle until it reloads.
+- `npm run check`: 58 tests.
+
+### Then: Trending rows, Media order and window stacking
+- **Media order** (Bas): Continue watching, YouTube, Twitch, Your library, Trending films, New episodes, Trending series, Spotify, Moonlight, Videos.
+- **Our own trending ranking** (Bas found Stremio's popular rows full of junk): `services/trending.ts`, used by `stremio.ts` `refreshPopular()`.
+  - Wikipedia's most-read articles of the week (pageviews top API, 7 days) → Wikidata (P31 type, P345 IMDb, P577/P580/P582 dates, P179 for seasons), plus Netflix's weekly Top 10 TSV. Merged by reciprocal rank (k = 10), then Cinemeta meta per IMDb id.
+  - Cached in `.data/trending.json` for 12 h. Cinemeta `top` stays as the fallback (`feeds.stremioPopular.source`).
+  - Live on 25 Oct: films Animals (Wikipedia #12 · Netflix #1), Jailer 2, You Can See Everything, Clayface, Street Fighter; series Below, East of Eden, The Diplomat, Crystal Lake, Slow Horses.
+  - A full run takes 30–70 s in the background (Wikidata in batches of 50, Cinemeta searches for the Netflix titles).
+  - TMDB would be a third source but needs a key: not done.
+- **Decor ran under Stremio while the clock was over it:** an app window could stay above the scene. `decor.ts` now calls `apps.clearTv()` when decor starts (not on a scene switch). It minimises the windows of known exe/uwp apps and the video player that overlap the TV monitor (`win/windows.ts` `minimizeOnTv`, SW_SHOWMINNOACTIVE).
+- **YouTube played under the Media menu:**
+  - After a scene closed, `WallpaperEngineWindow.restoreTv()` made the TV window always-on-top, even a windowed dev TV that had not been. The YouTube window opened later then sat underneath it.
+  - It now records whether the TV window was topmost when the scene was pinned (`tvTopmost`), and only then puts it back.
+  - The shell's `openChild()` also calls `stepBack()` (setAlwaysOnTop true, then false). Electron skips a change to the state it thinks the window already has, and the agent sets topmost through Windows behind its back. A reused child window gets `moveTop()`.
+  - **The shell part needs Stop TV → Start TV**; the agent part is live. Neither was reproduced live (the PC was idle at 05:40); typecheck and logic only.
+- `npm run check`: 61 tests.
+
+### Next steps
+1. Install the companion here for real: the one-liner from Advanced Settings → Gaming → Pair. The test pairing from this session used a scratch folder; pairing again replaces it.
+2. Add a SteamGridDB key, press Play on Cyberpunk, then check that it comes to the front over the TV and that the TV comes back when it closes.
+3. Once the OptiPlex arrives: the agent moves there, and this laptop goes to HDMI 2 with only the companion. Set Wake-on-LAN up and test Play from sleep.
+
+## Earlier session (2026-10-23, afternoon)
 
 Everything below is committed on `main` (the clip-cache commit follows `297830e`). Bas tested the clip cache; still to test live are the YouTube hero and YouTube auto-pause.
 
@@ -122,6 +232,19 @@ Bas tested the clip cache during his limit break: works.
 - **Trackpad on a multi-screen PC:** the phone's trackpad moved the real cursor wherever it was (Bas's was on the Verbatim), so it seemed broken and taps clicked on another screen.
   - `trackpadMove`/`trackpadClick`/`trackpadScroll` in `win/windows.ts`: the first move brings the cursor to the TV's centre, moves are pulled back inside the TV's edges, and taps/scrolls only act while it's on the TV.
   - Verified with a cursor trace: warp to (-960, 1046), a huge left move stops at x=-1920.
+- **Audio follows Windows** (`services/audio.ts`):
+  - "Speakers" now follows the Windows default output. When Windows plays through a non-TV device (Bas uses a Focusrite Scarlett 2i2), `refresh()` maps the speakerset to it, so the volume keys, mute and "switch back from TV" act on it.
+  - `step()`/`toggleMute()` re-read the devices if the last read is over 2 s old.
+  - The TV audio device is matched by `samsung|syncmaster` (the PH55's HDMI audio is named "SyncMaster"). Bas's saved mapping pointed at the LG monitor and was corrected to SyncMaster.
+  - Verified: a remote volume press moved the Scarlett 98 → 96 (Windows read back 96) and back.
+- **Spotify rate limit** (`services/spotify.ts`):
+  - Polling at 1 s on Now Playing (plus agent restarts while developing) got a ~30-minute 429 ban. The 30 s device check also kept asking during the ban, which can stretch it.
+  - Now every request passes `gate()`: none at all while banned. The ban deadline persists in `.data/spotify-rate-limit.json`.
+  - Polling is title-driven. `tick()` runs every second but only reads the desktop app's window title (local). The web API is asked when that title changes (new track, pause/resume), plus a position check every 15 s (Now Playing open or a music video ready), 30 s otherwise, or 10 s while playing on another device.
+  - Devices are checked every 2 min, the queue every 60 s on Now Playing. That's ~3–5 requests a minute in normal listening (was 60+).
+  - The log reports the count every 15 min ("Spotify web API requests in the last 15 min").
+  - While banned (or the API fails), `pollWindow()` reads the desktop app's window title ("Artist - Song" = playing, else paused): no art, position or music video (ids `local:…`), and play/pause/next/prev use the media keys.
+  - Verified live during a ban: the TV showed "Flicker", ARTISOMA, playing.
 - **Pinning faster:** the window is pinned the moment it exists (not when the open command returns), then every 50 ms for 3 s and 4× a second after that, and every child window gets pinned.
   - Measured: on the TV within ~0.35 s of appearing (when its render child exists), steady for 12 s.
   - Bas saw the black bar once more before this change; it hasn't been reproduced since.
@@ -316,6 +439,12 @@ To capture the Electron TV: `node .data/test-fixtures/keys.mjs "wait100" capture
 - **Tailscale detection** now only advertises the https address after `/api/health` answers there. Otherwise the pairing QR would point at a dead link.
 - **Fastify** rejects an empty body that is labelled JSON. Send `'{}'`.
 - **Wallpaper Engine** `project.json` files can have a BOM. `readJson` in `services/wallpapers.ts` strips it.
+- **OK pauses Stremio's player:**
+  - The injected StremioNav script turns Enter on `#/player` into a Space tap (keydown + keyup, `key ' '`, `code 'Space'`, keyCode 32), unless a menu is open or a text field has focus.
+  - Stremio's player ignores Enter; its bundle reads Space by name or key code and handles hold-to-speed separately, hence the full tap.
+  - The script replaces itself in a running Stremio within 5 s (versioned). Verified with the real script on a stand-in player page: OK pause → resume, and Enter untouched elsewhere. **Not tried on a real playing stream.**
+- **The foreground trick must not use Alt.** `nudgeForegroundLock()` (before SetForegroundWindow) tapped Alt, which showed Electron's hidden "File, Edit, View" menu bar in the YouTube window on Home, and menu cues in other apps. It taps **F24** now (no keyboard has it; the Copilot key is F23), and the companion's window raiser does the same. Verified from a background process: terminal → TV focus works. The shell also calls `Menu.setApplicationMenu(null)`, which takes effect at the next TV app start.
+- **Electron's `setAlwaysOnTop()` trusts its own idea of the state.** When the agent changes WS_EX_TOPMOST through Win32, `setAlwaysOnTop(false)` does nothing. Toggle true → false to force it (`stepBack()` in the shell).
 - **Focusable tiles grow on focus.** Hover-to-focus therefore needs the dwell plus a movement check, otherwise the row oscillates under a still pointer.
 
 ## Suggested next steps

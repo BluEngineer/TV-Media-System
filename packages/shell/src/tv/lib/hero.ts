@@ -37,7 +37,7 @@ export const ADD_TILE: AppTile = {
   tint: ['#22252c', '#16181d'],
   available: true,
   running: false,
-  art: { hero: null, hero4k: null, heroBlur: null, logo: null, grid: null, colors: [] },
+  art: { hero: null, hero4k: null, heroBlur: null, logo: null, grid: null, cover: null, colors: [] },
 };
 
 export function heroForCw(item: ContinueItem): HeroContent {
@@ -164,4 +164,12 @@ export function heroForApp(app: AppTile, s: TvState, use4k: boolean): HeroConten
     base.secondary = { label: 'Advanced settings', action: { kind: 'admin' } };
   }
   return base;
+}
+
+/** A tab's backdrop (the focused game or card's art), drawn by Home behind the top bar. */
+export interface TabBackdrop {
+  key: string;
+  art: string | null;
+  colors: string[];
+  tint: [string, string];
 }

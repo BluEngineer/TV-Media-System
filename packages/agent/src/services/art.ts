@@ -16,14 +16,18 @@ import { writeJsonAtomic } from '../config/store';
 const log = createLog('art');
 const SGDB = 'https://www.steamgriddb.com/api/v2';
 
-export type ArtKind = 'hero' | 'logo' | 'grid';
+/** cover: portrait box art (600×900 on SteamGridDB), for the game library. */
+export type ArtKind = 'hero' | 'logo' | 'grid' | 'cover';
 
 interface ArtMeta {
   hero?: string;
   logo?: string;
   grid?: string;
+  cover?: string;
   colors?: string[];
   source?: string;
+  /** Where each kind came from (the SteamGridDB URL), so a chooser can mark the current one. */
+  sources?: Partial<Record<ArtKind, string>>;
   updatedAt?: number;
 }
 
@@ -33,6 +37,17 @@ export interface SgdbAsset {
   thumb: string;
   width: number;
   height: number;
+  /** SteamGridDB style: alternate, blurred, white_logo, material, no_logo… */
+  style?: string;
+  author?: string;
+}
+
+/** A SteamGridDB game an entry may match. */
+export interface SgdbGame {
+  id: number;
+  name: string;
+  /** Release year, when known. */
+  year?: number;
 }
 
 /** k-means on a downscaled image; returns up to `k` colours, most characteristic first. */
@@ -89,6 +104,16 @@ export class ArtService {
     return this.ctx.secrets.get().steamgriddbKey;
   }
 
+  hasKey(): boolean {
+    return !!this.key();
+  }
+
+  /** Apps and games share the art cache; tell both lists. */
+  private changed(appId: string): void {
+    if (appId.startsWith('game-')) this.ctx.gaming?.publish();
+    else this.ctx.apps.publish();
+  }
+
   private loadMeta(): void {
     if (!fs.existsSync(dirs.art)) return;
     for (const d of fs.readdirSync(dirs.art, { withFileTypes: true })) {
@@ -115,6 +140,7 @@ export class ArtService {
       heroBlur: m?.hero ? url('hero-blur.jpg') : null,
       logo: url(m?.logo),
       grid: url(m?.grid),
+      cover: url(m?.cover),
       colors: m?.colors ?? [],
     };
   }
@@ -139,16 +165,21 @@ export class ArtService {
     } else if (kind === 'logo') {
       await img.clone().resize(900, 340, { fit: 'inside', withoutEnlargement: true }).png().toFile(path.join(dir, 'logo.png'));
       m.logo = 'logo.png';
+    } else if (kind === 'cover') {
+      await img.clone().resize(400, 600, { fit: 'cover', position: 'attention' }).jpeg({ quality: 84, mozjpeg: true }).toFile(path.join(dir, 'cover.jpg'));
+      m.cover = 'cover.jpg';
+      if (!m.colors?.length) m.colors = await extractPalette(path.join(dir, 'cover.jpg'));
     } else {
       await img.clone().resize(640, 466, { fit: 'cover', position: 'attention' }).jpeg({ quality: 82 }).toFile(path.join(dir, 'grid.jpg'));
       m.grid = 'grid.jpg';
       if (!m.colors?.length) m.colors = await extractPalette(path.join(dir, 'grid.jpg'));
     }
     m.source = source;
+    m.sources = { ...(m.sources ?? {}), [kind]: source };
     m.updatedAt = Date.now();
     writeJsonAtomic(path.join(dir, 'meta.json'), m);
     this.meta.set(safe, m);
-    this.ctx.apps.publish();
+    this.changed(safe);
     log.info('Art processed', { appId, kind, source });
     return this.artFor(safe);
   }
@@ -161,11 +192,12 @@ export class ArtService {
       this.meta.delete(appId);
     } else {
       delete m[kind];
+      if (m.sources) delete m.sources[kind];
       if (kind === 'hero') m.colors = [];
       m.updatedAt = Date.now();
       writeJsonAtomic(path.join(dirs.art, appId, 'meta.json'), m);
     }
-    this.ctx.apps.publish();
+    this.changed(appId);
   }
 
   async download(url: string): Promise<Buffer> {
@@ -186,14 +218,46 @@ export class ArtService {
     return json.data;
   }
 
-  async search(term: string): Promise<{ id: number; name: string }[]> {
-    return this.sgdb<{ id: number; name: string }[]>(`/search/autocomplete/${encodeURIComponent(term)}`);
+  async search(term: string): Promise<SgdbGame[]> {
+    const list = await this.sgdb<{ id: number; name: string; release_date?: number }[]>(`/search/autocomplete/${encodeURIComponent(term)}`);
+    return list.map((g) => ({ id: g.id, name: g.name, year: g.release_date ? new Date(g.release_date * 1000).getFullYear() : undefined }));
   }
 
-  async assets(gameId: number, kind: ArtKind): Promise<SgdbAsset[]> {
-    const p = kind === 'hero' ? `/heroes/game/${gameId}` : kind === 'logo' ? `/logos/game/${gameId}` : `/grids/game/${gameId}?dimensions=920x430,460x215,1024x1024`;
-    const list = await this.sgdb<SgdbAsset[]>(p);
-    return list.map(({ id, url, thumb, width, height }) => ({ id, url, thumb, width, height }));
+  /** Still images only (animated ones can't be a cover here), a page of up to 50. */
+  async assets(gameId: number, kind: ArtKind, page = 0): Promise<SgdbAsset[]> {
+    const q = `types=static&page=${page}`;
+    const p =
+      kind === 'hero'
+        ? `/heroes/game/${gameId}?${q}`
+        : kind === 'logo'
+          ? `/logos/game/${gameId}?${q}`
+          : kind === 'cover'
+            ? `/grids/game/${gameId}?dimensions=600x900,342x482,660x930&${q}`
+            : `/grids/game/${gameId}?dimensions=920x430,460x215,1024x1024&${q}`;
+    const list = await this.sgdb<(Omit<SgdbAsset, 'author'> & { author?: { name?: string } })[]>(p);
+    return list
+      .filter((a) => kind !== 'cover' || a.height > a.width) // box art only: portrait
+      .map(({ id, url, thumb, width, height, style, author }) => ({ id, url, thumb, width, height, style, author: author?.name }));
+  }
+
+  /** Where each kind of an entry's art came from. */
+  artSources(appId: string): Partial<Record<ArtKind, string>> {
+    return this.meta.get(appId)?.sources ?? {};
+  }
+
+  /**
+   * SteamGridDB games an entry may be: the one pinned by the owner, the exact Steam match,
+   * then the name search. The first is the one art comes from.
+   */
+  async gameMatches(opts: { name: string; steamAppId?: number; sgdbId?: number }): Promise<SgdbGame[]> {
+    const out: SgdbGame[] = [];
+    const add = (g: SgdbGame | null | undefined) => {
+      if (g && !out.some((x) => x.id === g.id)) out.push(g);
+    };
+    if (opts.sgdbId) add(await this.sgdb<{ id: number; name: string }>(`/games/id/${opts.sgdbId}`).catch(() => null));
+    if (opts.steamAppId) add(await this.sgdb<{ id: number; name: string }>(`/games/steam/${opts.steamAppId}`).catch(() => null));
+    for (const g of await this.search(opts.name).catch(() => [])) add(g);
+    return out.slice(0, 10);
   }
 
   async pick(appId: string, kind: ArtKind, url: string): Promise<AppArt> {
@@ -216,6 +280,29 @@ export class ArtService {
     }
     this.gameArtCache.set(name, url);
     return url;
+  }
+
+  /**
+   * Hero, cover and logo for a game in the library. A Steam app id finds the exact game;
+   * otherwise the name is searched. Kinds already there are kept unless `force`.
+   * Returns the kinds that were set.
+   */
+  async fetchGameArt(appId: string, opts: { name: string; steamAppId?: number; sgdbId?: number; force?: boolean }): Promise<ArtKind[]> {
+    if (!this.key()) return [];
+    const gameId = opts.sgdbId ?? (await this.gameMatches(opts))[0]?.id ?? null;
+    if (!gameId) return [];
+    const have = this.meta.get(appId);
+    const done: ArtKind[] = [];
+    for (const kind of ['hero', 'cover', 'logo'] as const) {
+      if (have?.[kind] && !opts.force) continue;
+      const list = await this.assets(gameId, kind).catch(() => [] as SgdbAsset[]);
+      // Covers: the proper 2:3 box art first, with its title on it (not a blurred or logo-less style).
+      const pick = kind === 'cover' ? (list.find((a) => a.height > a.width * 1.3 && (!a.style || a.style === 'alternate')) ?? list[0]) : list[0];
+      if (!pick) continue;
+      await this.pick(appId, kind, pick.url);
+      done.push(kind);
+    }
+    return done;
   }
 
   /** On first run with a key: fetch a hero for every app that has an artQuery and no hero yet. */

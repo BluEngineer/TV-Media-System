@@ -1,0 +1,12 @@
+{
+  "name": "@tvos/companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TV OS companion for the gaming PC: scans installed games (Steam, GOG, Epic) and starts them for the TV",
+  "main": "src/main.ts",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/tvos-companion.mjs"
+  }
+}

@@ -89,6 +89,10 @@
       <div class="row">
         {#if secrets?.spotify}
           <span class="pill ok">linked</span>
+          {#if s.feeds.spotify.status === 'needs-login'}
+            <button class="abtn primary" onclick={spotifyLogin}>Sign in again…</button>
+            <span class="muted">for the Media tab's playlists, top tracks and recently played (new permissions)</span>
+          {/if}
           <button class="abtn" onclick={() => call('/api/spotify/logout', undefined, 'Spotify disconnected')}>Disconnect</button>
         {:else}
           <button class="abtn primary" disabled={!config.integrations.spotify.clientId?.trim()} onclick={spotifyLogin}>Connect Spotify…</button>
@@ -178,6 +182,24 @@
       <label for="yt-ua">TV user agent</label>
       <input id="yt-ua" class="w-l mono" bind:value={config.integrations.youtube.userAgent} />
       <p class="hint">youtube.com/tv only shows the TV interface to TV user agents. If Google stops accepting this one, change it here.</p>
+      <label for="yt-rec">Recommendations</label>
+      <div class="row">
+        <select id="yt-rec" bind:value={config.integrations.youtube.recommendFrom}>
+          <option value="">Off</option>
+          <option value="firefox">Firefox</option>
+          <option value="edge">Edge</option>
+          <option value="chrome">Chrome</option>
+          <option value="brave">Brave</option>
+          <option value="opera">Opera</option>
+          <option value="vivaldi">Vivaldi</option>
+        </select>
+        {#if s.feeds.youtube.status === 'ok'}<span class="pill ok">{s.feeds.youtube.items.length} videos</span>{:else if s.feeds.youtube.status === 'error'}<span class="pill err">error</span>{/if}
+      </div>
+      <p class="hint">
+        Your YouTube home feed on the TV's Media tab. YouTube has no API for it, so yt-dlp reads it with the YouTube sign-in of the browser you pick here (on this PC). Firefox works
+        best: Chrome and Edge lock their sign-in away from other programs. Off: nothing is read.
+        {#if s.feeds.youtube.error}<br /><span class="err">{s.feeds.youtube.error}</span>{/if}
+      </p>
       <label for="yd-path">yt-dlp path</label>
       <input id="yd-path" class="w-l mono" bind:value={config.integrations.ytdlp.path} placeholder="auto-detected" />
       <label for="yd-fmt">Format</label>
@@ -222,5 +244,8 @@
   }
   a {
     color: var(--text-2);
+  }
+  .err {
+    color: var(--danger);
   }
 </style>

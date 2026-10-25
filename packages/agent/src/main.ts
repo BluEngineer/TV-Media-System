@@ -5,11 +5,13 @@ import path from 'node:path';
 import { DEFAULT_APPS, DEFAULT_PRESETS, defaultDecor, type AppEntry, type DecorConfig, type Preset } from '@tvos/shared';
 import { DecorService } from './services/decor';
 import { GamesService } from './services/games';
+import { GamingService } from './services/gaming';
+import { YouTubeFeedService } from './services/youtubefeed';
 import { DEV, dirs, ensureDirs } from './paths';
 import { createLog, errMsg } from './log';
 import { JsonStore } from './config/store';
 import { Backups } from './config/backups';
-import { defaultConfig, defaultNight, type Config, type DevicesFile, type MusicVideoCache, type NightConfig } from './config/schema';
+import { defaultConfig, defaultGaming, defaultNight, type Config, type DevicesFile, type GamingFile, type MusicVideoCache, type NightConfig } from './config/schema';
 import { StateHub } from './hub';
 import { SecretStore } from './secrets';
 import { Auth } from './auth';
@@ -55,7 +57,8 @@ async function main(): Promise<void> {
   const devices = new JsonStore<DevicesFile>(file('devices.json'), () => ({ devices: [] }));
   const musicVideos = new JsonStore<MusicVideoCache>(file('music-videos.json'), () => ({}), { mergeDefaults: false });
   const decorStore = new JsonStore<DecorConfig>(file('decor.json'), defaultDecor);
-  const backups = new Backups([config, appsStore, presetsStore, nightStore, devices, musicVideos, decorStore] as JsonStore<unknown>[]);
+  const gamingStore = new JsonStore<GamingFile>(file('gaming.json'), defaultGaming);
+  const backups = new Backups([config, appsStore, presetsStore, nightStore, devices, musicVideos, decorStore, gamingStore] as JsonStore<unknown>[]);
 
   if (helper.start()) {
     const ok = await helper.waitReady(6000);
@@ -81,7 +84,7 @@ async function main(): Promise<void> {
     s.ui.controllerHints = cfg.ui.controllerHints;
   });
 
-  const ctx = { hub, config, appsStore, presetsStore, nightStore, devices, musicVideos, decorStore, secrets, backups } as Ctx;
+  const ctx = { hub, config, appsStore, presetsStore, nightStore, devices, musicVideos, decorStore, gamingStore, secrets, backups } as Ctx;
   ctx.auth = new Auth(devices, () => config.get().guests.hours);
   const ws = new WsHub(ctx);
   ctx.shell = ws;
@@ -108,6 +111,8 @@ async function main(): Promise<void> {
   ctx.drop = new DropService(ctx);
   ctx.decor = new DecorService(ctx);
   ctx.games = new GamesService(ctx);
+  ctx.gaming = new GamingService(ctx);
+  ctx.youtubeFeed = new YouTubeFeedService(ctx);
 
   // HTTP first, so phones and the shell can connect while services warm up.
   const app = await createServer(ctx, ws);
@@ -145,6 +150,8 @@ async function main(): Promise<void> {
   await step('drop', () => ctx.drop.start());
   await step('decor', () => ctx.decor.start());
   await step('games', () => ctx.games.start());
+  await step('gaming', () => ctx.gaming.start());
+  await step('youtube-feed', () => ctx.youtubeFeed.start());
   await step('health', () => ctx.health.start());
   backups.ensureDaily();
 
@@ -164,7 +171,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     log.info('Shutting down', { signal });
     resetGamma();
-    for (const s of [ctx.panel, ctx.audio, ctx.night, ctx.foreground, ctx.controller, ctx.scheduler, ctx.weather, ctx.spotify, ctx.stremio, ctx.twitch, ctx.health, ctx.apps, ctx.decor, ctx.games]) {
+    for (const s of [ctx.panel, ctx.audio, ctx.night, ctx.foreground, ctx.controller, ctx.scheduler, ctx.weather, ctx.spotify, ctx.stremio, ctx.twitch, ctx.health, ctx.apps, ctx.decor, ctx.games, ctx.gaming, ctx.youtubeFeed]) {
       try {
         s.stop();
       } catch {

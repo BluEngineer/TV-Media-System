@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Apps: launch tiles directly (owner). Drop to TV: send a photo, video or link
+  // Apps: launch tiles directly (owner), the gaming PC's games (owner). Drop to TV: send a photo, video or link
   // (owner and guests). Shared from other apps via the Web Share Target too.
   import type { TvState } from '@tvos/shared';
   import { Icon, type AgentClient } from '@tvos/ui';
   import { buzz } from '../lib/press';
+  import GamingLibrary from '../components/GamingLibrary.svelte';
 
   interface Props {
     s: TvState;
@@ -71,6 +72,10 @@
         </button>
       {/each}
     </div>
+  {/if}
+
+  {#if !guest}
+    <GamingLibrary {s} {client} />
   {/if}
 
   {#if !guest && s.games.length}

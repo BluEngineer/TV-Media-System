@@ -179,10 +179,17 @@ export function scroll(dy: number, dx = 0): boolean {
   return n ? send(buf, n) : true;
 }
 
-/** A harmless synthetic key event; lets the next SetForegroundWindow succeed. */
+/** F24: on no keyboard and used by no app or Windows (the Copilot key is F23). */
+const VK_F24 = 0x87;
+
+/**
+ * A synthetic key event that lets the next SetForegroundWindow succeed (Windows only lets
+ * the process behind the last input take the foreground). Not Alt, the usual trick: Alt
+ * opens the hidden "File, Edit, View" menu bar in Electron windows (YouTube) and many apps.
+ */
 export function nudgeForegroundLock(): void {
   const buf = Buffer.alloc(INPUT_SIZE * 2);
-  keyInput(buf, 0, VK.alt, 0, 0);
-  keyInput(buf, 1, VK.alt, 0, KEYEVENTF_KEYUP);
+  keyInput(buf, 0, VK_F24, 0, 0);
+  keyInput(buf, 1, VK_F24, 0, KEYEVENTF_KEYUP);
   send(buf, 2);
 }

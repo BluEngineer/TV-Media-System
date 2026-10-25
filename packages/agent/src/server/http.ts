@@ -7,7 +7,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
 import QRCode from 'qrcode';
-import { DEFAULT_PRESETS, normalizeHex, type AppEntry, type DecorConfig, type PanelPicture, type Preset } from '@tvos/shared';
+import { DEFAULT_PRESETS, normalizeHex, type AppEntry, type DecorConfig, type GameArtKind, type GameEdit, type PanelPicture, type Preset } from '@tvos/shared';
 import { BUILTIN_HOLIDAYS } from '../services/decor';
 import type { Ctx } from '../ctx';
 import type { Principal } from '../auth';
@@ -173,6 +173,7 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
       s.integrations.steamgriddb = ctx.secrets.get().steamgriddbKey ? 'connected' : 'unconfigured';
       s.integrations.tmdb = ctx.secrets.get().tmdbKey ? 'connected' : 'unconfigured';
     });
+    if (ctx.secrets.get().steamgriddbKey) ctx.gaming.queueMissingArt(); // covers for the game library right away
     return { ok: true };
   });
 
@@ -223,6 +224,106 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
   app.delete<{ Params: { appId: string }; Querystring: { kind?: ArtKind } }>('/api/art/:appId', async (req, reply) => {
     if (!guard('owner', req, reply)) return;
     ctx.art.clear(req.params.appId, req.query.kind);
+    return { ok: true };
+  });
+
+  // ───── Gaming PC (companion) ─────
+  /** The companion's installer exchanges the code shown in Advanced Settings for its token. */
+  app.post<{ Body: { code?: string; name?: string; hostname?: string } }>('/api/companion/pair', async (req, reply) => {
+    const res = ctx.gaming.redeem(String(req.body?.code ?? ''), String(req.body?.name ?? ''), String(req.body?.hostname ?? ''));
+    if (!res) return reply.code(403).send({ error: 'Code invalid or expired: get a new one in Advanced Settings → Gaming' });
+    return { token: res.token, tvName: ctx.hub.s.system.name };
+  });
+
+  /** The companion and its install scripts, for the gaming PC (public: nothing secret in them). */
+  const COMPANION_FILES: Record<string, string> = {
+    'tvos-companion.mjs': 'text/javascript; charset=utf-8',
+    'install.ps1': 'text/plain; charset=utf-8',
+    'Install TV OS companion.cmd': 'text/plain; charset=utf-8',
+  };
+  app.get<{ Params: { file: string } }>('/companion/:file', async (req, reply) => {
+    const name = req.params.file;
+    const type = COMPANION_FILES[name];
+    const file = path.join(dirs.web.companion, name);
+    if (!type) return reply.code(404).send({ error: 'Not found' });
+    if (!fs.existsSync(file)) return reply.code(404).type('text/plain').send('The companion has not been built on the TV PC: run npm run build:companion there.');
+    reply.type(type).header('Cache-Control', 'no-cache');
+    if (name.endsWith('.mjs')) return reply.send(fs.createReadStream(file));
+    // The installer learns the TV's address from the address it was fetched from.
+    return fs.readFileSync(file, 'utf8').replace(/__TVOS_URL__/g, `${req.protocol}://${req.headers.host ?? `localhost:${ctx.config.get().network.port}`}`);
+  });
+
+  app.get('/api/gaming', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const f = ctx.gamingStore.get();
+    const host = f.host ? { ...f.host, tokenHash: undefined } : null;
+    return { host, online: ctx.gaming.online, local: ctx.gaming.isLocal, scannedAt: f.scannedAt, scanErrors: f.scanErrors, games: ctx.gaming.list() };
+  });
+
+  app.post('/api/gaming/pair-code', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const urls = ctx.hub.s.system.urls;
+    return { ...ctx.gaming.createCode(), tvUrl: urls.lan ?? `http://localhost:${ctx.config.get().network.port}` };
+  });
+
+  app.delete('/api/gaming/host', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    ctx.gaming.unpair();
+    return { ok: true };
+  });
+
+  app.post('/api/gaming/rescan', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    return { count: await ctx.gaming.rescan() };
+  });
+
+  app.post('/api/gaming/wake', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    await ctx.gaming.wake();
+    return { ok: true };
+  });
+
+  app.get<{ Querystring: { path?: string } }>('/api/gaming/browse', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    return ctx.gaming.browse(String(req.query.path ?? ''));
+  });
+
+  app.post<{ Body: { name: string; exe: string; args?: string; cwd?: string } }>('/api/gaming/games', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    return ctx.gaming.addManual(req.body ?? { name: '', exe: '' });
+  });
+
+  app.put<{ Params: { id: string }; Body: GameEdit }>('/api/gaming/games/:id', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    ctx.gaming.setEdit(req.params.id, req.body ?? {});
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/gaming/games/:id', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    ctx.gaming.removeManual(req.params.id);
+    return { ok: true };
+  });
+
+  /** Art chooser (TV, phone, Advanced Settings): SteamGridDB matches and one kind of images. */
+  app.get<{ Params: { id: string }; Querystring: { kind?: GameArtKind; sgdb?: string; page?: string } }>('/api/gaming/games/:id/art-options', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const kind = (['cover', 'hero', 'logo'] as const).find((k) => k === req.query.kind) ?? 'cover';
+    return ctx.gaming.artOptions(req.params.id, kind, req.query.sgdb ? Number(req.query.sgdb) : undefined, Number(req.query.page ?? 0) || 0);
+  });
+
+  app.post<{ Params: { id: string }; Body: { kind?: GameArtKind; url: string; sgdbId?: number } }>('/api/gaming/games/:id/art-pick', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    const kind = (['cover', 'hero', 'logo'] as const).find((k) => k === req.body?.kind) ?? 'cover';
+    await ctx.gaming.pickArt(req.params.id, kind, String(req.body?.url ?? ''), req.body?.sgdbId ? Number(req.body.sgdbId) : undefined);
+    return { ok: true };
+  });
+
+  /** Look up art again on SteamGridDB (replacing hero, cover and logo). */
+  app.post<{ Params: { id: string } }>('/api/gaming/games/:id/art', async (req, reply) => {
+    if (!guard('owner', req, reply)) return;
+    if (!ctx.art.hasKey()) return reply.code(400).send({ error: 'Add a SteamGridDB API key in Integrations first' });
+    ctx.gaming.fetchArt(req.params.id, true);
     return { ok: true };
   });
 
@@ -614,6 +715,7 @@ export async function createServer(ctx: Ctx, ws: WsHub) {
     const p = (req.url ?? '').split('?')[0];
     if (p === '/ws') ws.handleUpgrade(req, socket, head);
     else if (p === '/ws/audio') ctx.mirror.handleUpgrade(req, socket, head); // "Listen on phone"
+    else if (p === '/ws/companion') ctx.gaming.handleUpgrade(req, socket, head); // the gaming PC
     else socket.destroy();
   });
 

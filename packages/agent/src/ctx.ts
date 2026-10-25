@@ -4,9 +4,11 @@
 import type { AppEntry, DecorConfig, Preset, ShellCommand } from '@tvos/shared';
 import type { DecorService } from './services/decor';
 import type { GamesService } from './services/games';
+import type { GamingService } from './services/gaming';
+import type { YouTubeFeedService } from './services/youtubefeed';
 import type { StateHub } from './hub';
 import type { JsonStore } from './config/store';
-import type { Config, DevicesFile, MusicVideoCache, NightConfig } from './config/schema';
+import type { Config, DevicesFile, GamingFile, MusicVideoCache, NightConfig } from './config/schema';
 import type { SecretStore } from './secrets';
 import type { Backups } from './config/backups';
 import type { Auth } from './auth';
@@ -48,6 +50,7 @@ export interface Ctx {
   devices: JsonStore<DevicesFile>;
   musicVideos: JsonStore<MusicVideoCache>;
   decorStore: JsonStore<DecorConfig>;
+  gamingStore: JsonStore<GamingFile>;
   secrets: SecretStore;
   backups: Backups;
   auth: Auth;
@@ -75,4 +78,6 @@ export interface Ctx {
   system: SystemService;
   decor: DecorService;
   games: GamesService;
+  gaming: GamingService;
+  youtubeFeed: YouTubeFeedService;
 }

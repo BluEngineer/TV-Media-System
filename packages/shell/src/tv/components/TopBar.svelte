@@ -13,9 +13,10 @@
 
   const TABS = [
     { id: 'home', name: 'Home' },
+    { id: 'decor', name: 'Decor' },
+    { id: 'gaming', name: 'Gaming' },
     { id: 'media', name: 'Media' },
     { id: 'photos', name: 'Photos' },
-    { id: 'decor', name: 'Decor' },
   ];
 
   let now = $state(new Date());

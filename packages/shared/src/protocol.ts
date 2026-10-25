@@ -59,8 +59,20 @@ export type ClientMessage =
   | { t: 'decor.next'; id?: number }
   /** Pick the scene yourself (null: back to the rules); a running scene switches right away. */
   | { t: 'decor.choose'; sceneId: string | null; id?: number }
+  /** Decor starts by itself after this many idle minutes on Home (TV Settings). */
+  | { t: 'decor.idle'; enabled?: boolean; minutes?: number; id?: number }
   | { t: 'spotify.transfer'; id?: number }
+  /** Plays a track, album or playlist (spotify:… URI) on this PC and opens Now Playing. */
+  | { t: 'spotify.play'; uri: string; id?: number }
+  /** Fetch a Media tab row again now. */
+  | { t: 'feeds.refresh'; source: 'youtube' | 'spotify' | 'stremio'; id?: number }
   | { t: 'game.launch'; name: string; id?: number }
+  /** Gaming laptop: wake it if needed, start the game there, then show its HDMI input (or raise it, when it is this PC). */
+  | { t: 'gaming.play'; gameId: string; id?: number }
+  /** Ends the game running on the laptop (all of it, unsaved progress is lost). */
+  | { t: 'gaming.quit'; gameId: string; id?: number }
+  | { t: 'gaming.wake'; id?: number }
+  | { t: 'gaming.rescan'; id?: number }
   | { t: 'shell.hello'; hwnd: number | null; pid: number | null; version: string; id?: number }
   | { t: 'shell.screen'; screen: string; childWindow?: string | null }
   | { t: 'shell.heartbeat' }

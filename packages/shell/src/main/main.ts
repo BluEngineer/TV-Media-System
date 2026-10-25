@@ -2,7 +2,7 @@
 // renderer is served by the agent at /tv/), plus child windows for YouTube TV,
 // the browser and web shortcuts, and the Advanced Settings window.
 
-import { app, BaseWindow, BrowserWindow, ipcMain, screen, WebContentsView, type Rectangle } from 'electron';
+import { app, BaseWindow, BrowserWindow, ipcMain, Menu, screen, WebContentsView, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -270,10 +270,22 @@ interface WindowSpec {
   toolbar?: boolean;
 }
 
+/**
+ * The TV window gives up "always on top" so a child window can cover it. Set and cleared once:
+ * the agent may have set it through Windows behind Electron's back (after a Wallpaper Engine
+ * scene), and Electron skips a change to the state it thinks the window already has.
+ */
+function stepBack(): void {
+  if (!main || main.isDestroyed()) return;
+  main.setAlwaysOnTop(true);
+  main.setAlwaysOnTop(false);
+}
+
 /** YouTube TV keeps running in the background (hidden on Home); browser windows close. */
 function openChild(spec: WindowSpec): void {
   const id = spec.kind === 'youtube' ? 'youtube' : spec.appId ?? spec.kind;
   const existing = children.get(id);
+  stepBack();
   if (existing && !existing.isDestroyed()) {
     if (spec.kind === 'youtube' && existing instanceof BrowserWindow) {
       if (spec.url && existing.webContents.getURL() !== spec.url && spec.url.includes('#/watch')) void existing.webContents.loadURL(spec.url);
@@ -283,6 +295,7 @@ function openChild(spec: WindowSpec): void {
     }
     existing.show();
     existing.focus();
+    existing.moveTop();
     notifyChild(id);
     return;
   }
@@ -561,5 +574,10 @@ ipcMain.on('bar:close', (e) => {
   if (t) closeChild(t.id);
 });
 
-app.whenReady().then(createMain);
+app.whenReady().then(() => {
+  // No menu bar on any TV window: Alt (from a keyboard, a remote app or a foreground trick)
+  // would otherwise show Electron's "File, Edit, View" bar. The TV handles its own keys.
+  Menu.setApplicationMenu(null);
+  createMain();
+});
 app.on('window-all-closed', () => app.quit());

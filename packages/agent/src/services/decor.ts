@@ -187,6 +187,16 @@ export class DecorService {
     return { sceneId: cfg.scenes.some((s) => s.id === cfg.defaultSceneId) ? cfg.defaultSceneId : (cfg.scenes[0]?.id ?? ''), rule: null, chosen: false };
   }
 
+  /** Idle start (TV Settings, phone): on/off and after how many minutes without input on Home. */
+  setIdle(change: { enabled?: boolean; minutes?: number }): void {
+    this.ctx.decorStore.update((d) => {
+      if (change.enabled !== undefined) d.idle.enabled = !!change.enabled;
+      if (change.minutes !== undefined) d.idle.minutes = Math.max(1, Math.min(240, Math.round(Number(change.minutes) || 15)));
+    });
+    this.lastActivity = Date.now(); // count from now, not from the last input
+    this.publish();
+  }
+
   /** The owner picks a scene (null: back to the rules). A running scene switches right away. */
   async choose(sceneId: string | null): Promise<void> {
     if (sceneId && !this.cfg().scenes.some((s) => s.id === sceneId)) throw new Error('Unknown scene');
@@ -262,7 +272,8 @@ export class DecorService {
       return;
     }
     if (!idle.enabled || idle.minutes <= 0) return;
-    if (s.panel.power === 'off' || s.shell.screen !== 'home') return;
+    // On HDMI 2 the TV shows the gaming PC: nobody sees ambient mode here, and a game is no idle time.
+    if (s.panel.power === 'off' || s.shell.screen !== 'home' || s.panel.input === 'game' || s.gaming.running.length) return;
     if (this.ctx.shell.pid && !s.foreground.launcher) return;
     if (s.player.active || (s.nowPlaying.playing && s.nowPlaying.onThisDevice) || s.sleep.active) return;
     const winIdle = idleMs() ?? Number.POSITIVE_INFINITY;
@@ -280,6 +291,9 @@ export class DecorService {
     const s = this.ctx.hub.s;
     const wasActive = s.decor.active;
     if (!wasActive && reason === 'manual' && !s.foreground.launcher && this.ctx.shell.pid) this.ctx.tv.home();
+    // Apps left open behind the TV window (Stremio) out of the way: a Wallpaper Engine scene is
+    // its own window, and an app could otherwise end up over it with the clock on top.
+    if (!wasActive) this.ctx.apps.clearTv();
     // Picture preset per scene (never on HDMI 2, which is locked to Game).
     if (scene.presetId && s.panel.input !== 'game' && scene.presetId !== s.picture.preset) {
       if (!wasActive || this.previousPreset === null) this.previousPreset = s.picture.preset;

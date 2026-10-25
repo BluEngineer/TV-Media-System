@@ -49,13 +49,15 @@ Checks: `npm run check` runs the TypeScript typecheck, svelte-check for all four
 
 | Area | What it does |
 |---|---|
-| Launcher | Hero + app row + Continue watching, Media / Photos / Decor tabs. Menu on a tile gives Open, Close, Move, Hide and Change art. Controller hints, 4K-exact scaling. |
+| Launcher | Hero + app row + Continue watching. Tabs: Home, Decor, Gaming, Media, Photos. Menu on a tile gives Open, Close, Move, Hide and Change art. Controller hints, 4K-exact scaling. |
+| Media tab | A hero with the focused card's art, then rows: Continue watching, **Recommended on YouTube** (your home feed; OK plays it in the YouTube TV window), Live on Twitch, **your Stremio library** (posters; OK opens the title in Stremio), **Trending films**, **New episodes** of series in your Stremio library (aired lately and not watched yet, or airing within two weeks), **Trending series** (our own ranking from Wikipedia and Netflix, marked when already in your library), **Spotify** (recently played, your top tracks, your playlists, new releases; OK plays it here and opens Now Playing), Moonlight games, video folders. |
 | Quick panel | Panel power and input, picture presets, backlight, blue-light filter, audio output + volume, sleep timer. The same component runs on the TV and the phone. |
 | Panel (MDC) | Queue with coalescing, reconnect, mock server. Auto source switching is turned off on connect. |
 | Spotify | Now Playing with art-colour blobs. Optional muted music video found with yt-dlp: never AV1, direct HTTPS stream only, since the TV can't play YouTube's HLS. Seek with left/right. "Play on this TV" (Connect transfer). Keeps the desktop app running minimised. |
 | YouTube / Twitch / Stremio | YouTube TV window with now-playing + remote control (play/pause/seek) from the phone. Twitch embed, Stremio deep links. |
-| Games | Moonlight host list, launch a game from the TV or the phone. |
-| Decor (ambient) | Starts after N minutes idle or on request. Rules pick a scene by time, sun (day/golden/night), weekday, weather, season and holidays (built-in incl. Easter + custom). Each scene has a playlist or wallpaper, a picture preset (restored on exit), a clock and weather. Wallpapers come in several kinds: video, web (sandboxed iframe), image (Ken Burns), photo slideshow, built-ins, uploads, URLs, folders, and **Wallpaper Engine** imports. Video and web items are copied in. Scenes and presets (clocks, visualisers) stay in Wallpaper Engine, which draws them in its own window over the TV (`services/wallpaperengine.ts`). Application (.exe) wallpapers can't be shown. |
+| Gaming | The gaming PC on HDMI 2 (see "Gaming PC" below). A companion on that PC lists its Steam, GOG, Epic and Battle.net games, and games added by hand. Play wakes the PC if needed (Wake-on-LAN), starts the game's own exe (not its launcher), and switches the panel to HDMI 2. TV: Gaming tab with hero art, box-art covers and the PC's status. Phone: Apps tab. Art comes from SteamGridDB, and "Change box art" on the TV or phone picks another one. |
+| Games (Moonlight) | Moonlight host list (Media tab), stream a game from the TV or the phone. Separate from Gaming and still there. |
+| Decor (ambient) | Starts after N minutes idle (only on the Home tab: not on other tabs, Now Playing or in apps; TV Settings → "Decor when idle", Off/5–60 min) or on request. Rules pick a scene by time, sun (day/golden/night), weekday, weather, season and holidays (built-in incl. Easter + custom). Each scene has a playlist or wallpaper, a picture preset (restored on exit), a clock and weather. Wallpapers come in several kinds: video, web (sandboxed iframe), image (Ken Burns), photo slideshow, built-ins, uploads, URLs, folders, and **Wallpaper Engine** imports. Video and web items are copied in. Scenes and presets (clocks, visualisers) stay in Wallpaper Engine, which draws them in its own window over the TV (`services/wallpaperengine.ts`). Application (.exe) wallpapers can't be shown. |
 | Listen on phone | More tab, owners and guests: the PC's sound on the phone (earbuds) over `/ws/audio`, via Windows loopback in `tvos-helper loopback`. The room speakers mute meanwhile ("Room off/on"); loopback keeps recording a muted output. Expect roughly 0.25–0.5 s behind the picture with Bluetooth earbuds. |
 | Phone (PWA) | **Tilt to move**: during a Wallpaper Engine scene the phone's tilt moves the cursor over the TV (parallax/mouse effects); on/off and Center on the Decor card; needs https. Remote, Touch (trackpad + keyboard), Quick, Apps (incl. Games) / Drop to TV, More. More has the player card with tap-to-seek, Decor card + settings, and a Wake button when the TV is unreachable (wake URL or MAC). Offline shell cache; Web Share Target. |
 | Advanced Settings | Phone-friendly below 760px (opened from More → Advanced settings). 14 sections incl. Decor Studio (wallpapers, playlists, scenes, rules, holidays, Wallpaper Engine import), Health (logs, capture the TV screen), Integrations. |
@@ -69,12 +71,75 @@ Data lives in `.data/` in dev, `%ProgramData%\TVOS` in production. That covers t
 |---|---|
 | `shared` | State model, WebSocket protocol, merge patches, decor types, accent colour maths, app/preset defaults |
 | `mdc` | Samsung MDC client (queue, coalescing, reconnect, TLS+PIN option) + mock panel server |
-| `agent` | Fastify + WebSocket API on :8420. Services: panel, audio, night, apps, controller, scheduler, decor, wallpapers, games, plus integrations. `helper/TvosHelper.cs` (audio endpoints, DualSense/DS4 HID, DPAPI) is built with Windows' own csc.exe. |
+| `agent` | Fastify + WebSocket API on :8420. Services: panel, audio, night, apps, controller, scheduler, decor, wallpapers, games (Moonlight), gaming (the gaming PC), plus integrations. `helper/TvosHelper.cs` (audio endpoints, DualSense/DS4 HID, DPAPI) is built with Windows' own csc.exe. |
+| `companion` | Runs on the gaming PC: scans its games, starts them, reports what runs. One dependency-free file (`dist/tvos-companion.mjs`) plus its installer, served by the agent at `/companion/`. |
 | `ui` | Design tokens, focus engine, agent client, Quick panel, sliders, accent picker, pairing |
 | `shell` | Electron main (launcher, YouTube TV window, browser, screen capture) + TV renderer |
 | `phone` | PWA (see above) |
 | `admin` | Advanced Settings |
 | `watchdog` | User-session supervisor + `TvosWatchdog` Windows service |
+
+## Gaming PC
+
+The gaming laptop's HDMI goes into the panel's second input. A small **companion** program on the laptop tells the TV which games are installed and starts them; the TV agent keeps the library with art and switches the panel over.
+
+**How Play works:** the TV (or phone) sends `gaming.play`. If the laptop is offline, the agent sends Wake-on-LAN and waits up to 90 s for the companion to connect. The companion then starts the game's own exe, in its own folder, and brings its window to the front. The agent switches the panel to HDMI 2; the Game picture preset follows, as it always does on HDMI 2. When the game closes, the panel goes back to the media PC (Advanced Settings → Gaming → "When it closes").
+
+**Which exe:**
+- **GOG:** the "game" task in `goggame-<id>.info`. For Cyberpunk 2077 that is `bin\x64\Cyberpunk2077.exe`, so REDprelauncher, REDlauncher and Galaxy are all skipped.
+- **Epic:** the manifest's `LaunchExecutable`.
+- **Launchers in general:** where the store points at a launcher, the companion takes the biggest real exe in the game folder instead.
+- **Steam:** games start through Steam by default (`steam://rungameid/<id>`), since most need it running for DRM, cloud saves and launch options. The exe that Steam would run is known too (from `appcache\appinfo.vdf`), so "A program" in Advanced Settings starts it directly.
+- **Battle.net:** games are found through their uninstall entries (`--uid=…`) and Battle.net's `product.db`. They start the way its Play button does, `Battle.net.exe --exec="launch <code>"`, because nearly all of them refuse to start any other way. The game's own exe (for WoW: per flavour folder, via `.flavor.info`) is what "running" and the window raiser look for.
+- Per game you can override the exe, its arguments, the start folder, or a store link.
+
+**One PC for both (the dev setup now):** when the companion runs on the TV PC itself, Play doesn't switch inputs. It raises the game over the TV window instead, and brings the TV back when the game closes. Games open on Windows' main display, so with more than one screen the TV is made the main display while the game runs (like Settings → Display → "Make this my main display"); the previous one comes back when it closes. Advanced Settings → Gaming → "Several screens" turns this off. With only the TV attached, nothing changes.
+
+### Media tab sources
+
+- **YouTube recommendations:** YouTube has no API for someone's home feed, so yt-dlp reads it (`:ytrec`) with the YouTube sign-in of a browser chosen in Advanced Settings → Integrations → YouTube → Recommendations. It's off by default; nothing is read until a browser is chosen. Firefox works best, because Chrome and Edge lock their sign-in away from other programs (app-bound encryption). It refreshes every 30 minutes.
+- **Spotify:** Spotify closed its recommendations API to new apps (Nov 2024). So the rows show what's still allowed: recently played, your top tracks (last weeks), your playlists and new releases. That's four requests per 30 minutes, through the same rate-limit gate as the rest. Accounts linked before these read permissions were added get "Sign in again" in Integrations; playback keeps working meanwhile.
+- **Stremio library:** the same `datastoreGet` as Continue watching. It lists saved films and series, newest first; posters are cached locally, and the first 24 get a Cinemeta backdrop for the hero.
+- **New episodes:** for each series in the library, Cinemeta's episode list (refreshed every 6 hours) gives the first episode after the one you last watched that aired in the last 30 days, or else the next one airing within two weeks. A long-finished show you haven't started never counts. OK on an aired episode opens its streams in Stremio; on one still to come, the series page.
+- **Trending films and series** (`services/trending.ts`): our own ranking. Cinemeta's `top` catalogue is padded with old catalogue titles, so it is only the fallback. Two sources, merged by reciprocal rank:
+  - Wikipedia: the most-read English articles of the last 7 days (Wikimedia pageviews). An article counts when Wikidata says it is a film released in the last two years, or a series (or a season of one) that is running or ended within a year. Wikidata also gives the IMDb id.
+  - Netflix's weekly global Top 10 (films and TV, English and non-English), matched to Cinemeta by exact title, newest first; old catalogue films are skipped.
+  - Each title then comes from Cinemeta, Stremio's own database, for the poster and details: 20 per type. The hero says why it is there ("Wikipedia #12 · Netflix #1").
+  - Recomputed every 12 hours and cached in `.data/trending.json`. When both sources fail, the rows show Cinemeta's `top` and say "Stremio".
+- **Resume (Continue watching):** a `stremio://` link can only open an episode's stream list. So TV OS asks Stremio's own page (over the debugging port it starts Stremio with) for its Continue watching player link. That link holds the stream you used last and where you stopped, so playback starts straight away. Without that port (Stremio started outside TV OS), it falls back to the stream list.
+
+### Install the companion on the gaming PC
+
+1. On the TV: Advanced Settings → **Gaming** → **Pair the gaming PC**. It shows a 6-digit code (valid 10 minutes) and the command for step 2.
+2. On the gaming PC, open PowerShell and run (with the TV PC's address):
+   ```bash
+   irm http://192.168.2.72:8420/companion/install.ps1 | iex
+   ```
+3. Type the code, and a name for the PC.
+
+The installer:
+- needs no admin rights;
+- installs Node.js LTS with winget if it's missing (Node 22+ is needed);
+- copies the companion to `%LOCALAPPDATA%\TVOS Companion` and pairs it;
+- registers a logon task, "TVOS Companion", that starts it hidden at every sign-in, in the user's session, so games open on the desktop. If Windows refuses the task, it uses a Startup-folder shortcut instead;
+- starts the companion right away.
+
+The companion only connects out to the TV (WebSocket `/ws/companion`), so the gaming PC needs no firewall rule. Its log is `%LOCALAPPDATA%\TVOS Companion\companion.log`.
+
+- **No internet on that PC:** copy `packages\companion\dist` over and run `Install TV OS companion.cmd`.
+- **Remove it:** on the gaming PC run `& ([scriptblock]::Create((irm http://192.168.2.72:8420/companion/install.ps1))) -Uninstall` (or `install.ps1 -Uninstall` from the copied folder), then Advanced Settings → Gaming → Unpair.
+- **Try it without installing:** `node packages\companion\dist\tvos-companion.mjs --scan` prints what it finds.
+
+### Gaming PC settings worth making
+
+- **Sign-in after sleep:** Settings → Accounts → Sign-in options → "If you've been away…" → Never. Also auto sign-in after a restart. Otherwise a woken PC sits at the lock screen and the game can't show.
+- **Wake-on-LAN:** turn it on in the BIOS and in the network adapter's properties (Power Management: "Allow this device to wake the computer", "Only allow a magic packet"). A wired connection wakes far more reliably than Wi-Fi. The MAC the companion reports for the adapter that reaches the TV PC is used, or the one set in Advanced Settings.
+- **Laptop lid:** "When I close the lid: Do nothing" when plugged in, or set Gaming → "Gaming PC's screens" to "TV only" so games land on the TV.
+- **Art:** add a SteamGridDB API key (Integrations). Then every game gets a hero, a box-art cover (portrait, 600×900) and a logo by itself.
+  - To choose another: on the TV, **Change box art** in the Gaming hero, or Options/Menu on a cover. On the phone: tap a game → **Change box art**. In Advanced Settings: Gaming → a game → Art.
+  - The chooser lists SteamGridDB's still images for that game, box art first, plus Backdrop and Logo. "Wrong game?" switches to another SteamGridDB match, and the match you pick from is remembered for that game.
+- **Descriptions:** each game gets a sentence or two under the PC's status: Steam's store text (exact for Steam games, by name for the rest), else the start of its English Wikipedia article. No key is needed. Advanced Settings → Gaming → a game → Description overrides it. Under it, the hero says how the game starts ("Starts through Battle.net", "Starts Cyberpunk2077.exe directly").
+- Games that need admin rights make Windows show a UAC prompt on the gaming PC's screen.
 
 ## Production on the OptiPlex (M10, not done yet)
 
@@ -113,6 +178,7 @@ PH55F-P, firmware T-HKMLAKUC-2140.1, plain MDC on TCP 1515 (no TLS/PIN), tested 
 - Stremio `stremio:///detail/…` deep links in the current desktop app; Spotify redirect URI and app quotas; YouTube TV user agent; Twitch embed from `localhost`.
 - YouTube now-playing on the phone (reads the YouTube window's media session).
 - Spotify keeper (desktop app restarted minimised); Moonlight host + game list.
+- Gaming PC on HDMI 2: Wake-on-LAN from sleep and from off, the game window landing on the TV, "back to the media PC" when it closes.
 - Phone Wake button (wake URL or Wake-on-LAN MAC) and Share to TV over Tailscale HTTPS.
 - Wallpaper Engine import with the real install. The Steam library is found through `libraryfolders.vdf`; the folder can be set in Decor Studio.
 - Game audio route to the speakerset; Wake-on-WLAN timing if "PC when TV is off = Sleep".

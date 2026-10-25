@@ -47,6 +47,12 @@ export class WallpaperEngineWindow {
   /** project.json currently shown, and its window. */
   private shown: string | null = null;
   private hwnd = 0;
+  /**
+   * Whether the TV window was always-on-top before a wallpaper took that over (production
+   * full screen: yes; a windowed dev TV: no). Only then does it get it back: a TV window left
+   * on top of everything would hide the YouTube window and apps opened later.
+   */
+  private tvTopmost: boolean | null = null;
   private timer: NodeJS.Timeout | undefined;
   private burstTimer: NodeJS.Timeout | undefined;
   /** Latest request; a burst of requests ends in one open or close, never a backlog. */
@@ -222,6 +228,10 @@ export class WallpaperEngineWindow {
     physical(w, () => {
       const tv = this.tvRect(w);
       if (!tv) return;
+      if (this.tvTopmost === null) {
+        const shell = this.ctx.shell.hwnd;
+        this.tvTopmost = !!shell && w.IsWindow(shell) && !!((w.GetWindowLongPtrW(shell, GWL_EXSTYLE) >>> 0) & WS_EX_TOPMOST);
+      }
       const style = w.GetWindowLongPtrW(hwnd, GWL_STYLE) >>> 0;
       const ex = w.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) >>> 0;
       const wantStyle = ((style & ~WS_FRAME) | WS_POPUP) >>> 0;
@@ -253,8 +263,11 @@ export class WallpaperEngineWindow {
     });
   }
 
-  /** The TV window is always on top while it has focus; put it back after the wallpaper closes. */
+  /** The full-screen TV window is always on top while it has focus; put that back after the wallpaper closes. */
   private restoreTv(w: Win32): void {
+    const was = this.tvTopmost;
+    this.tvTopmost = null;
+    if (!was) return;
     const shell = this.ctx.shell.hwnd;
     if (!shell || !w.IsWindow(shell) || w.GetForegroundWindow() !== shell) return;
     if (!((w.GetWindowLongPtrW(shell, GWL_EXSTYLE) >>> 0) & WS_EX_TOPMOST)) w.SetWindowPos(shell, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

@@ -46,6 +46,17 @@
 
   const pipSizes: PipSize[] = ['small', 'medium', 'large'];
 
+  /** 0 = off. The saved minutes show as an extra choice when they aren't one of these. */
+  const IDLE_OPTIONS = $derived([...new Set([0, 5, 10, 15, 30, 60, s.decor.idle.minutes])].sort((a, b) => a - b));
+
+  async function setIdle(minutes: number): Promise<void> {
+    try {
+      await client.request(minutes === 0 ? { t: 'decor.idle', enabled: false } : { t: 'decor.idle', enabled: true, minutes });
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  }
+
   onMount(() => () => clearTimeout(accentTimer));
 </script>
 
@@ -65,6 +76,23 @@
     <div class="row tall">
       <div class="k">Accent colour</div>
       <div class="v picker"><AccentPicker tv value={s.ui.accent} onpick={pickAccent} /></div>
+    </div>
+
+    <div class="row">
+      <div class="k">Decor when idle</div>
+      <div class="v col">
+        <div class="seg">
+          {#each IDLE_OPTIONS as o (o)}
+            {@const on = o === 0 ? !s.decor.idle.enabled : s.decor.idle.enabled && s.decor.idle.minutes === o}
+            <button class="tv-btn" class:primary={on} use:focusable={{ group: 'set-idle', onSelect: () => setIdle(o) }} onclick={() => setIdle(o)}>{o === 0 ? 'Off' : `${o} min`}</button>
+          {/each}
+        </div>
+        <p class="note">
+          {s.decor.idle.enabled
+            ? `On the Home tab, decor fades in after ${s.decor.idle.minutes} minutes without input. Not on other tabs, Now Playing or in apps.`
+            : 'Decor only starts when you start it.'}
+        </p>
+      </div>
     </div>
 
     <div class="row">

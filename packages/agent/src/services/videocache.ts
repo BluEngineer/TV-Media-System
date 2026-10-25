@@ -50,8 +50,16 @@ export class VideoCache {
     private maxBytes: () => number,
   ) {
     fs.mkdirSync(dir, { recursive: true });
-    // Leftovers of downloads cut short by a restart.
-    for (const f of fs.readdirSync(dir)) if (f.includes('.dl.')) fs.rmSync(path.join(dir, f), { force: true });
+    // Leftovers of downloads cut short by a restart. One can still be locked by the yt-dlp of the
+    // previous run (a dev restart doesn't end it): leave it for next time rather than fail to start.
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.includes('.dl.')) continue;
+      try {
+        fs.rmSync(path.join(dir, f), { force: true });
+      } catch {
+        /* still being written */
+      }
+    }
   }
 
   /** A finished clip on disk (from an earlier run), or the one downloading now. */

@@ -8,6 +8,7 @@
   import { provide } from './lib/ctx';
   import General from './sections/General.svelte';
   import Apps from './sections/Apps.svelte';
+  import Gaming from './sections/Gaming.svelte';
   import Presets from './sections/Presets.svelte';
   import Display from './sections/Display.svelte';
   import Audio from './sections/Audio.svelte';
@@ -39,6 +40,7 @@
   const SECTIONS = [
     { id: 'general', name: 'General' },
     { id: 'apps', name: 'Apps & art' },
+    { id: 'gaming', name: 'Gaming' },
     { id: 'presets', name: 'Picture presets' },
     { id: 'display', name: 'Display link' },
     { id: 'audio', name: 'Audio' },
@@ -175,6 +177,8 @@
             <General bind:config {s} />
           {:else if section === 'apps'}
             <Apps {s} />
+          {:else if section === 'gaming'}
+            <Gaming bind:config {s} />
           {:else if section === 'presets'}
             <Presets {s} />
           {:else if section === 'display'}

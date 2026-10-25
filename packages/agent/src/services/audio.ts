@@ -1,6 +1,8 @@
 // Audio outputs (§5.5 Audio, §5.6 Game audio): "Speakerset" is a Windows audio
 // endpoint on the PC; "TV speakers" is the panel (audio over HDMI, volume via MDC).
 // Switching output changes the Windows default endpoint through tvos-helper.
+// "Speakerset" follows Windows: whatever non-TV device Windows plays through (laptop
+// speakers, an audio interface, headphones) is the one the volume keys turn.
 
 import type { AudioOutput, InputSource } from '@tvos/shared';
 import type { Ctx } from '../ctx';
@@ -17,11 +19,14 @@ interface HelperDevice {
   muted: boolean;
 }
 
-const DISPLAY_AUDIO = /samsung|display audio|hdmi|displayport|nvidia high definition|intel\(r\) display|amd high definition/i;
+const DISPLAY_AUDIO = /samsung|syncmaster|display audio|hdmi|displayport|nvidia high definition|intel\(r\) display|amd high definition/i;
+/** The panel's own audio device (Samsung panels often report the monitor name "SyncMaster"). */
+const PANEL_AUDIO = /samsung|syncmaster/i;
 
 export class AudioService {
   private devices: HelperDevice[] = [];
   private timer: NodeJS.Timeout | null = null;
+  private refreshedAt = 0;
 
   constructor(private ctx: Ctx) {}
 
@@ -49,6 +54,7 @@ export class AudioService {
   async refresh(): Promise<void> {
     try {
       this.devices = await helper.call<HelperDevice[]>('audio.list');
+      this.refreshedAt = Date.now();
     } catch (e) {
       this.ctx.hub.update((s) => {
         s.audio.available = false;
@@ -56,9 +62,15 @@ export class AudioService {
       log.warn('Listing audio devices failed', { error: errMsg(e) });
       return;
     }
+    const def = this.devices.find((d) => d.isDefault);
+    // Windows plays through another PC device now (picked in Windows): the speakers follow it.
+    const was = this.ctx.hub.s.audio.mapped;
+    if (def && def.id !== was.tv && def.id !== was.speakerset) {
+      log.info('Speakers follow the Windows default output', { device: def.name });
+      this.setMapping(def.id, was.tv);
+    }
     const mapped = this.ctx.hub.s.audio.mapped;
     const spk = this.devices.find((d) => d.id === mapped.speakerset);
-    const def = this.devices.find((d) => d.isDefault);
     this.ctx.hub.update((s) => {
       s.audio.available = true;
       s.audio.devices = this.devices.map(({ id, name, isDefault }) => ({ id, name, isDefault }));
@@ -78,7 +90,7 @@ export class AudioService {
     if (cfg.speakersetDeviceId && cfg.tvDeviceId) return;
     const def = this.devices.find((d) => d.isDefault);
     const speakerset = cfg.speakersetDeviceId ?? (def && !DISPLAY_AUDIO.test(def.name) ? def.id : this.devices.find((d) => !DISPLAY_AUDIO.test(d.name))?.id ?? null);
-    const tv = cfg.tvDeviceId ?? this.devices.find((d) => /samsung/i.test(d.name))?.id ?? this.devices.find((d) => DISPLAY_AUDIO.test(d.name))?.id ?? null;
+    const tv = cfg.tvDeviceId ?? this.devices.find((d) => PANEL_AUDIO.test(d.name))?.id ?? this.devices.find((d) => DISPLAY_AUDIO.test(d.name))?.id ?? null;
     this.setMapping(speakerset, tv);
     log.info('Audio devices auto-mapped (change in Advanced Settings > Audio)', {
       speakerset: this.devices.find((d) => d.id === speakerset)?.name,
@@ -145,11 +157,14 @@ export class AudioService {
   }
 
   async step(delta: number): Promise<void> {
+    // Pick up a device switch made in Windows a moment ago, so the key turns what's playing.
+    if (helper.ready && Date.now() - this.refreshedAt > 2000) await this.refresh();
     const target = this.activeTarget();
     await this.setVolume(target, this.ctx.hub.s.audio.volumes[target] + delta);
   }
 
   async toggleMute(out?: AudioOutput): Promise<void> {
+    if (helper.ready && Date.now() - this.refreshedAt > 2000) await this.refresh();
     const target = out ?? this.activeTarget();
     const next = !this.ctx.hub.s.audio.muted[target];
     this.ctx.hub.update((s) => {

@@ -4,7 +4,7 @@
 // direction, including ones Chromium's own arrow navigation skips (Stremio marks its sidebar
 // tabs and many buttons tabindex=-1) and ones scrolled out of view (it only scrolled in small
 // steps towards those), and keep the focused one in the middle of the screen. Inside the
-// player the arrows keep their own meaning (seek, volume).
+// player the arrows keep their own meaning (seek, volume) and OK pauses and resumes.
 
 import { createHash } from 'node:crypto';
 import WebSocket from 'ws';
@@ -108,7 +108,22 @@ const SOURCE = `(() => {
       history.back();
       return;
     }
-    if (location.hash.startsWith('#/player')) return; // the player's own keys: seek, volume, play/pause
+    if (location.hash.startsWith('#/player')) {
+      // OK (Enter) pauses and resumes, like a tap on Space (the player ignores Enter). The player
+      // reads the key by name or by code, so the tap carries both. Its other keys stay its own.
+      if (e.key === 'Enter' && !typing && !menuOpen()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const target = document.activeElement || document.body;
+        for (const type of ['keydown', 'keyup']) {
+          const ev = new KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+          Object.defineProperty(ev, 'keyCode', { get: () => 32 });
+          Object.defineProperty(ev, 'which', { get: () => 32 });
+          target.dispatchEvent(ev);
+        }
+      }
+      return;
+    }
     const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
     if (dir) {
       if (typing && (dir === 'left' || dir === 'right')) return; // move the text cursor
@@ -130,10 +145,70 @@ const SOURCE = `(() => {
 })();`;
 const SCRIPT = SOURCE.replace('__VERSION__', createHash('sha1').update(SOURCE).digest('hex').slice(0, 10));
 
+/**
+ * Resume the way Stremio's own Continue watching does: its core knows the stream used last
+ * and where it stopped (deepLinks.player); without one, the episode's stream list. Answers
+ * 'waiting' while the core is still loading, 'unknown' when it doesn't list the title.
+ */
+function resumeScript(id: string): string {
+  return `(async () => {
+  const core = window.core;
+  if (!core || !core.getState) return 'waiting';
+  let st;
+  try { st = await core.getState('continue_watching_preview'); } catch (e) { return 'waiting'; }
+  const items = (st && st.items) || [];
+  if (!items.length) return 'waiting';
+  const it = items.find((i) => i._id === ${JSON.stringify(id)});
+  const link = it && it.deepLinks && (it.deepLinks.player || it.deepLinks.metaDetailsStreams);
+  if (!link) return 'unknown';
+  location.hash = link.replace(/^#/, '');
+  return it.deepLinks.player ? 'player' : 'streams';
+})()`;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export class StremioNav {
   private ws: WebSocket | null = null;
   private timer: NodeJS.Timeout | null = null;
   private connecting = false;
+  private seq = 100;
+  private pending = new Map<number, (value: unknown) => void>();
+
+  /** Runs an expression in Stremio's page; null when not attached or it took too long. */
+  async evaluate<T>(expression: string, timeoutMs = 8000): Promise<T | null> {
+    const ws = this.ws;
+    if (ws?.readyState !== WebSocket.OPEN) return null;
+    const id = ++this.seq;
+    return new Promise<T | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve(null);
+      }, timeoutMs);
+      this.pending.set(id, (v) => {
+        clearTimeout(timer);
+        resolve(v as T);
+      });
+      ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+    });
+  }
+
+  /**
+   * Continue watching `id` in Stremio: straight into the player with the last stream when its
+   * core knows one, else the stream list. Null when Stremio's page isn't reachable in time
+   * (started without the debugging port) or doesn't list the title.
+   */
+  async resume(id: string, timeoutMs: number): Promise<'player' | 'streams' | null> {
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      await this.ensure();
+      const r = await this.evaluate<string>(resumeScript(id), 5000);
+      if (r === 'player' || r === 'streams') return r;
+      if (r === 'unknown') return null;
+      await sleep(500);
+    }
+    return null;
+  }
 
   start(): void {
     // Cheap while Stremio isn't running: the local port just refuses.
@@ -169,6 +244,18 @@ export class StremioNav {
       this.ws = ws;
       ws.on('close', () => {
         if (this.ws === ws) this.ws = null;
+      });
+      ws.on('message', (raw) => {
+        let m: { id?: number; result?: { result?: { value?: unknown } } };
+        try {
+          m = JSON.parse(raw.toString());
+        } catch {
+          return;
+        }
+        const done = m.id !== undefined ? this.pending.get(m.id) : undefined;
+        if (!done) return;
+        this.pending.delete(m.id!);
+        done(m.result?.result?.value ?? null);
       });
       ws.on('error', () => undefined);
       // Every page load (a reload, an update) and the page as it is now.

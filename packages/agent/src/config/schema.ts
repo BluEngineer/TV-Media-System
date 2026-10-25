@@ -1,6 +1,6 @@
 // Shapes and defaults of the JSON files under the data dir (§7).
 
-import type { AudioOutput, Corner, NightMethod, PipSize } from '@tvos/shared';
+import type { AudioOutput, CompanionNic, Corner, GameEdit, LaptopDisplay, NightMethod, PipSize, ScannedGame } from '@tvos/shared';
 import { DEFAULT_ACCENT } from '@tvos/shared';
 import { DEV } from '../paths';
 
@@ -90,7 +90,8 @@ export interface Config {
     moonlight: { host: string; path: string };
     stremio: { mock: boolean; email: string };
     twitch: { clientId: string; mock: boolean };
-    youtube: { url: string; userAgent: string };
+    /** recommendFrom: the browser whose YouTube sign-in yt-dlp uses for the Media tab's recommendations ('' = off). */
+    youtube: { url: string; userAgent: string; recommendFrom: string };
     /** cacheGb: size cap of the downloaded music-video clips. */
     ytdlp: { path: string; autoUpdate: boolean; format: string; lastUpdate: number | null; cacheGb: number };
     mpv: { path: string; args: string[] };
@@ -100,6 +101,25 @@ export interface Config {
     photoRoots: { name: string; path: string }[];
     videoRoots: { name: string; path: string }[];
     slideshowSec: number;
+  };
+  /** The gaming laptop (companion). */
+  gaming: {
+    /**
+     * Where its picture shows when a game starts. auto: HDMI 2 ('game'), unless the companion
+     * runs on this PC (then the game is raised over the TV window); game: always HDMI 2; none: leave the panel.
+     */
+    input: 'auto' | 'game' | 'none';
+    wakeOnLan: boolean;
+    /** MAC to wake; empty: the one the companion reported for the adapter that reaches this PC. */
+    mac: string;
+    /** How long Play waits for a woken laptop to come online. */
+    wakeWaitSec: number;
+    /** Projection mode the laptop switches to before a game (Win+P): leave, external (second screen only), clone, extend. */
+    display: LaptopDisplay;
+    /** When the game closes: back to the media PC's input (or the TV window, when it is this PC). */
+    returnOnExit: boolean;
+    /** Games on this PC (several screens): make the TV Windows' main display while one runs, so it opens there. */
+    tvMain: boolean;
   };
 }
 
@@ -166,13 +186,49 @@ export function defaultConfig(): Config {
       moonlight: { host: '', path: '' },
       stremio: { mock: DEV, email: '' },
       twitch: { clientId: '', mock: DEV },
-      youtube: { url: 'https://www.youtube.com/tv', userAgent: TV_USER_AGENT },
+      youtube: { url: 'https://www.youtube.com/tv', userAgent: TV_USER_AGENT, recommendFrom: '' },
       ytdlp: { path: '', autoUpdate: true, format: YTDLP_FORMAT, lastUpdate: null, cacheGb: 6 },
       mpv: { path: '', args: [] },
       ffmpeg: { path: '' },
     },
     media: { photoRoots: [], videoRoots: [], slideshowSec: 8 },
+    gaming: { input: 'auto', wakeOnLan: true, mac: '', wakeWaitSec: 90, display: 'leave', returnOnExit: true, tvMain: true },
   };
+}
+
+/** gaming.json: the paired laptop and the library it reported, plus the owner's edits. */
+export interface GamingFile {
+  host: GamingHost | null;
+  /** Last library the companion sent, kept so the TV shows it while the laptop is off. */
+  scanned: ScannedGame[];
+  scannedAt: number | null;
+  scanErrors: string[];
+  manual: ScannedGame[];
+  edits: Record<string, GameEdit>;
+  /** Last time each game was started from the TV. */
+  played: Record<string, number>;
+  /** Art auto-fetch attempts per game, so a miss isn't retried at every start. */
+  artTried: Record<string, number>;
+  /** Descriptions found per game (an empty text: looked, found nothing; tried again after a week). */
+  descriptions: Record<string, { text: string; source: string; at: number }>;
+  /** The main display before the TV took over for a game (this PC only), put back when it closes. */
+  restoreMain: string | null;
+}
+
+export interface GamingHost {
+  name: string;
+  hostname: string;
+  tokenHash: string;
+  pairedAt: number;
+  lastSeen: number | null;
+  /** IP it last connected from. */
+  address: string | null;
+  version: string | null;
+  nics: CompanionNic[];
+}
+
+export function defaultGaming(): GamingFile {
+  return { host: null, scanned: [], scannedAt: null, scanErrors: [], manual: [], edits: {}, played: {}, artTried: {}, descriptions: {}, restoreMain: null };
 }
 
 export interface NightConfig {

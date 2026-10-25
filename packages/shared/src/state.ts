@@ -2,6 +2,8 @@
 // Clients receive the full snapshot on connect, then merge patches (see patch.ts).
 
 import type { DecorState } from './decor';
+import { emptyGaming, type GamingState } from './gaming';
+import { emptyFeeds, type FeedsState } from './feeds';
 
 export type InputSource = 'media' | 'game';
 export type AudioOutput = 'speakerset' | 'tv';
@@ -210,6 +212,8 @@ export interface AppArt {
   heroBlur: string | null;
   logo: string | null;
   grid: string | null;
+  /** Portrait box art (games). */
+  cover: string | null;
   colors: string[];
 }
 
@@ -313,6 +317,10 @@ export interface TvState {
   alerts: AlertItem[];
   decor: DecorState;
   games: GameEntry[];
+  /** The gaming laptop (companion) and its game library. */
+  gaming: GamingState;
+  /** Media tab rows: Stremio library, YouTube recommendations, Spotify picks. */
+  feeds: FeedsState;
 }
 
 export const DEFAULT_ACCENT = '#C6F432';
@@ -440,5 +448,7 @@ export function initialState(): TvState {
       skip: 0,
     },
     games: [],
+    gaming: emptyGaming(),
+    feeds: emptyFeeds(),
   };
 }

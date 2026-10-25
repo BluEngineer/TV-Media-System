@@ -176,10 +176,24 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.decor.next();
     case 'decor.choose':
       return ctx.decor.choose(msg.sceneId);
+    case 'decor.idle':
+      return ctx.decor.setIdle({ enabled: msg.enabled, minutes: msg.minutes });
     case 'spotify.transfer':
       return ctx.spotify.transferHere();
+    case 'spotify.play':
+      return ctx.spotify.play(String(msg.uri));
+    case 'feeds.refresh':
+      return msg.source === 'youtube' ? ctx.youtubeFeed.refresh() : msg.source === 'spotify' ? ctx.spotify.refreshPicks() : ctx.stremio.refresh();
     case 'game.launch':
       return ctx.games.launch(msg.name);
+    case 'gaming.play':
+      return ctx.gaming.play(String(msg.gameId));
+    case 'gaming.quit':
+      return ctx.gaming.quit(String(msg.gameId));
+    case 'gaming.wake':
+      return ctx.gaming.wake();
+    case 'gaming.rescan':
+      return ctx.gaming.rescan();
     case 'theme.accent': {
       const hex = normalizeHex(msg.color);
       if (!hex) throw new Error('Not a colour');

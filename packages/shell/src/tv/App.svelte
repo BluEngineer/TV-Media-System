@@ -185,9 +185,9 @@
             go({ name: 'home' });
             tab = 'photos';
           }
-        } else if (cmd.screen === 'decor') {
+        } else if (cmd.screen === 'decor' || cmd.screen === 'gaming') {
           go({ name: 'home' });
-          tab = 'decor';
+          tab = cmd.screen;
         } else if (cmd.screen === 'settings') go({ name: 'settings' });
         else go({ name: 'home' });
         break;

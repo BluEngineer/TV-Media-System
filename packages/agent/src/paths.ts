@@ -28,6 +28,8 @@ export const dirs = {
     tv: path.join(REPO_ROOT, 'packages', 'shell', 'dist', 'tv'),
     phone: path.join(REPO_ROOT, 'packages', 'phone', 'dist'),
     admin: path.join(REPO_ROOT, 'packages', 'admin', 'dist'),
+    /** The gaming PC's companion and its installer, served at /companion/. */
+    companion: path.join(REPO_ROOT, 'packages', 'companion', 'dist'),
   },
   helperSrc: path.join(REPO_ROOT, 'packages', 'agent', 'helper', 'TvosHelper.cs'),
   helperExe: path.join(REPO_ROOT, 'packages', 'agent', 'bin', 'tvos-helper.exe'),

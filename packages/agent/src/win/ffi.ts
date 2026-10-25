@@ -42,6 +42,9 @@ export interface Win32 {
   GetWindowRect: (hwnd: number, rect: Buffer) => boolean;
   MonitorFromWindow: (hwnd: number, flags: number) => number;
   GetMonitorInfoW: (monitor: number, info: Buffer) => boolean;
+  EnumDisplayDevicesW: (device: string | null, index: number, dd: Buffer, flags: number) => boolean;
+  EnumDisplaySettingsExW: (device: string, mode: number, dm: Buffer, flags: number) => boolean;
+  ChangeDisplaySettingsExW: (device: string | null, dm: Buffer | null, hwnd: number, flags: number, param: null) => number;
   /** Per-thread DPI awareness (Windows 10 1607+); null on older systems. */
   SetThreadDpiAwarenessContext: ((ctx: number) => number) | null;
   GetLastInputInfo: (info: Buffer) => boolean;
@@ -131,6 +134,9 @@ export function win(): Win32 | null {
       GetWindowRect: f(user32, 'bool __stdcall GetWindowRect(intptr_t hwnd, void *rect)') as Win32['GetWindowRect'],
       MonitorFromWindow: f(user32, 'intptr_t __stdcall MonitorFromWindow(intptr_t hwnd, uint32 flags)') as Win32['MonitorFromWindow'],
       GetMonitorInfoW: f(user32, 'bool __stdcall GetMonitorInfoW(intptr_t monitor, void *info)') as Win32['GetMonitorInfoW'],
+      EnumDisplayDevicesW: f(user32, 'bool __stdcall EnumDisplayDevicesW(str16 device, uint32 index, void *dd, uint32 flags)') as Win32['EnumDisplayDevicesW'],
+      EnumDisplaySettingsExW: f(user32, 'bool __stdcall EnumDisplaySettingsExW(str16 device, int mode, void *dm, uint32 flags)') as Win32['EnumDisplaySettingsExW'],
+      ChangeDisplaySettingsExW: f(user32, 'int __stdcall ChangeDisplaySettingsExW(str16 device, void *dm, intptr_t hwnd, uint32 flags, void *param)') as Win32['ChangeDisplaySettingsExW'],
       SetThreadDpiAwarenessContext,
       GetLastInputInfo: f(user32, 'bool __stdcall GetLastInputInfo(void *info)') as Win32['GetLastInputInfo'],
       GetCurrentThreadId: f(kernel32, 'uint32 __stdcall GetCurrentThreadId()') as Win32['GetCurrentThreadId'],

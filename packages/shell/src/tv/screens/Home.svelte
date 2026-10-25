@@ -1,6 +1,6 @@
 <script lang="ts">
   // TV Home (§5.2): top bar, hero for the focused tile with faded art, app row,
-  // Continue watching. Other tabs: Media, Photos, Decor.
+  // Continue watching. Other tabs: Media, Gaming, Photos, Decor.
   import { fly } from 'svelte/transition';
   import { livePosition, type AppTile, type ContinueItem, type TvState } from '@tvos/shared';
   import { focusable, type AgentClient } from '@tvos/ui';
@@ -11,7 +11,8 @@
   import MediaTab from './MediaTab.svelte';
   import PhotosTab from './PhotosTab.svelte';
   import DecorTab from './DecorTab.svelte';
-  import { ADD_TILE, heroForApp, heroForCw, type HeroAction } from '../lib/hero';
+  import GamingTab from './GamingTab.svelte';
+  import { ADD_TILE, heroForApp, heroForCw, type TabBackdrop, type HeroAction } from '../lib/hero';
   import { openAdmin } from '../lib/bridge';
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
@@ -32,6 +33,8 @@
   let { s, client, tab = $bindable(), onopen, onquick, notify }: Props = $props();
 
   let heroSource = $state<{ kind: 'app' | 'cw'; id: string }>({ kind: 'app', id: '' });
+  let gamingHero = $state<TabBackdrop>({ key: 'gaming', art: null, colors: [], tint: ['#2b3a67', '#141a2e'] });
+  let mediaHero = $state<TabBackdrop>({ key: 'media', art: null, colors: [], tint: ['#2b3a67', '#141a2e'] });
   const use4k = window.innerHeight > 1400;
   const tiles = $derived<AppTile[]>([...s.apps, ADD_TILE]);
 
@@ -109,6 +112,10 @@
 <div class="home">
   {#if tab === 'home'}
     <HeroBackdrop key={hero.key} art={hero.art} video={hero.video ?? null} videoAt={songAt} colors={hero.colors} tint={hero.tint} />
+  {:else if tab === 'gaming'}
+    <HeroBackdrop key={gamingHero.key} art={gamingHero.art} colors={gamingHero.colors} tint={gamingHero.tint} />
+  {:else if tab === 'media'}
+    <HeroBackdrop key={mediaHero.key} art={mediaHero.art} colors={mediaHero.colors} tint={mediaHero.tint} />
   {/if}
 
   <div class="content">
@@ -153,7 +160,9 @@
         </section>
       {/if}
     {:else if tab === 'media'}
-      <MediaTab {s} {client} {onopen} onresume={resume} {notify} />
+      <MediaTab {s} {client} {onopen} onresume={resume} {notify} onhero={(h) => (mediaHero = h)} />
+    {:else if tab === 'gaming'}
+      <GamingTab {s} {client} {notify} onhero={(h) => (gamingHero = h)} />
     {:else if tab === 'photos'}
       <PhotosTab {client} {onopen} />
     {:else if tab === 'decor'}

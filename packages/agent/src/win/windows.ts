@@ -10,6 +10,7 @@ const log = createLog('windows');
 
 const SW_RESTORE = 9;
 const SW_SHOW = 5;
+const SW_SHOWMINNOACTIVE = 7;
 const GWL_STYLE = -16;
 const WS_FRAME = 0x00c00000 | 0x00040000; // caption, sizing border
 const HWND_TOP = 0;
@@ -172,6 +173,31 @@ export function monitorRect(w: Win32, hwnd: number): Rect | null {
  * With `fill`, the app also goes full screen on the TV (the TV window's monitor), without a
  * border, the way Stremio's own full screen looks.
  */
+/**
+ * Minimises (without taking focus) the windows of these programs that sit on the TV's monitor.
+ * Returns their exe names. Decor uses it: a Wallpaper Engine scene is its own window and an
+ * app left open behind the TV window (Stremio) could otherwise end up over it.
+ */
+export function minimizeOnTv(exeNames: string[], tvHwnd: number | null): string[] {
+  const w = win();
+  if (!w || !tvHwnd || !w.IsWindow(tvHwnd)) return [];
+  const names = new Set(exeNames.map((n) => n.toLowerCase()));
+  const done: string[] = [];
+  physical(w, () => {
+    const tv = monitorRect(w, tvHwnd);
+    if (!tv) return;
+    for (const t of topLevelWindows()) {
+      if (!names.has(t.exeName) || w.IsIconic(t.hwnd)) continue;
+      const r = rectOf(w, t.hwnd);
+      const overlaps = r.x < tv.x + tv.w && r.x + r.w > tv.x && r.y < tv.y + tv.h && r.y + r.h > tv.y;
+      if (!overlaps) continue;
+      w.ShowWindow(t.hwnd, SW_SHOWMINNOACTIVE);
+      done.push(t.exeName);
+    }
+  });
+  return done;
+}
+
 export function bringToTv(hwnd: number, tvHwnd: number | null, fill: boolean): void {
   const w = win();
   if (!w || !hwnd || !w.IsWindow(hwnd)) return;
