@@ -15,6 +15,22 @@ const { formatDuration, formatViews, relativeDay } = await import('@tvos/shared'
 const { cleanText, shortSummary, plainName, searchName } = await import('../src/services/gamedesc');
 const { launchLabel } = await import('../src/services/gaming');
 const { aggregateTop, classify, fresh, fuse, netflixWeek, pickNetflixMatch } = await import('../src/services/trending');
+const { ratingFromLine, readRatings, MIN_VOTES } = await import('../src/services/imdbratings');
+
+test('IMDb ratings: lines parsed, thin vote counts and the header skipped', () => {
+  assert.deepEqual(ratingFromLine('tt0111161\t9.3\t3012345'), { id: 'tt0111161', rating: '9.3' });
+  assert.deepEqual(ratingFromLine('tt0000001\t8\t5000'), { id: 'tt0000001', rating: '8.0' }, 'always one decimal');
+  assert.equal(ratingFromLine('tconst\taverageRating\tnumVotes'), null);
+  assert.equal(ratingFromLine(`tt7\t9.8\t${MIN_VOTES - 1}`), null, 'rated by its own crew');
+});
+
+test('IMDb ratings: the wanted ids found in the gzipped dataset, missing ones null', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { Readable } = await import('node:stream');
+  const tsv = ['tconst\taverageRating\tnumVotes', 'tt1\t7.1\t900', 'tt2\t6.4\t20', 'tt3\t8.8\t150000', 'tt4\t5.0\t1000'].join('\n');
+  const found = await readRatings(Readable.from([gzipSync(tsv)]), new Set(['tt3', 'tt2', 'tt9']));
+  assert.deepEqual([...found.entries()].sort(), [['tt2', null], ['tt3', '8.8'], ['tt9', null]]);
+});
 
 test('trending: Wikipedia days summed, pages that are no titles skipped', () => {
   const top = aggregateTop([

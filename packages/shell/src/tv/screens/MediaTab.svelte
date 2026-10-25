@@ -95,6 +95,9 @@
   }
 
   const joined = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
+  // IMDb ratings: "★ 8.4" under a card, "IMDb 8.4" in the hero.
+  const star = (r?: string | null) => (r ? `★ ${r}` : null);
+  const imdb = (r?: string | null) => (r ? `IMDb ${r}` : null);
 </script>
 
 <div class="tab">
@@ -129,7 +132,7 @@
             <CwCard
               {item}
               group="m-cw"
-              onfocus={(it) => (focused = { key: `cw:${it.id}`, eyebrow: 'Continue watching · Stremio', title: it.title, line: it.meta, art: it.backdrop })}
+              onfocus={(it) => (focused = { key: `cw:${it.id}`, eyebrow: 'Continue watching · Stremio', title: it.title, line: joined(it.meta, imdb(it.rating)), art: it.backdrop })}
               onselect={onresume}
             />
           {/each}
@@ -210,8 +213,8 @@
               shape="poster"
               image={m.poster}
               title={m.title}
-              subtitle={joined(m.type === 'series' ? 'Series' : 'Film', m.year)}
-              onfocus={() => (focused = { key: `lib:${m.id}`, eyebrow: 'Your library · Stremio', title: m.title, line: joined(m.type === 'series' ? 'Series' : 'Film', m.year, 'OK opens it in Stremio'), art: m.backdrop })}
+              subtitle={joined(m.type === 'series' ? 'Series' : 'Film', m.year, star(m.rating))}
+              onfocus={() => (focused = { key: `lib:${m.id}`, eyebrow: 'Your library · Stremio', title: m.title, line: joined(m.type === 'series' ? 'Series' : 'Film', m.year, imdb(m.rating), 'OK opens it in Stremio'), art: m.backdrop })}
               onselect={() => openTitle(m.type, m.id)}
             />
           {/each}
@@ -232,14 +235,14 @@
                 shape="poster"
                 image={m.poster}
                 title={m.title}
-                subtitle={joined(m.year, m.rating ? `★ ${m.rating}` : null)}
+                subtitle={joined(m.year, star(m.rating))}
                 badge={m.inLibrary ? 'In library' : undefined}
                 onfocus={() =>
                   (focused = {
                     key: `pop:${m.id}`,
                     eyebrow: `${p.label} · Stremio`,
                     title: m.title,
-                    line: joined(m.year, m.genres?.join(', '), m.rating ? `IMDb ${m.rating}` : null, m.why),
+                    line: joined(m.year, m.genres?.join(', '), imdb(m.rating), m.why),
                     art: m.backdrop,
                   })}
                 onselect={() => openTitle(m.type, m.id)}
@@ -261,14 +264,14 @@
               shape="wide"
               image={e.thumb ?? e.backdrop}
               title={e.series}
-              subtitle={joined(`S${e.season} E${e.episode}`, e.name)}
+              subtitle={joined(`S${e.season} E${e.episode}`, star(e.rating), e.name)}
               badge={when(e)}
               onfocus={() =>
                 (focused = {
                   key: `ep:${e.seriesId}`,
                   eyebrow: e.upcoming ? 'Coming soon · Stremio' : 'New episode · Stremio',
                   title: e.series,
-                  line: joined(`S${e.season} E${e.episode}`, e.name, when(e).toLowerCase()),
+                  line: joined(`S${e.season} E${e.episode}`, e.name, when(e).toLowerCase(), imdb(e.rating)),
                   art: e.backdrop ?? e.thumb,
                 })}
               onselect={() => openEpisode(e)}
@@ -291,14 +294,14 @@
                 shape="poster"
                 image={m.poster}
                 title={m.title}
-                subtitle={joined(m.year, m.rating ? `★ ${m.rating}` : null)}
+                subtitle={joined(m.year, star(m.rating))}
                 badge={m.inLibrary ? 'In library' : undefined}
                 onfocus={() =>
                   (focused = {
                     key: `pop:${m.id}`,
                     eyebrow: `${p.label} · Stremio`,
                     title: m.title,
-                    line: joined(m.year, m.genres?.join(', '), m.rating ? `IMDb ${m.rating}` : null, m.why),
+                    line: joined(m.year, m.genres?.join(', '), imdb(m.rating), m.why),
                     art: m.backdrop,
                   })}
                 onselect={() => openTitle(m.type, m.id)}

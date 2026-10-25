@@ -50,7 +50,7 @@ Checks: `npm run check` runs the TypeScript typecheck, svelte-check for all four
 | Area | What it does |
 |---|---|
 | Launcher | Hero + app row + Continue watching. Tabs: Home, Decor, Gaming, Media, Photos. Menu on a tile gives Open, Close, Move, Hide and Change art. Controller hints, 4K-exact scaling. |
-| Media tab | A hero with the focused card's art, then rows: Continue watching, **Recommended on YouTube** (your home feed; OK plays it in the YouTube TV window), Live on Twitch, **your Stremio library** (posters; OK opens the title in Stremio), **Trending films**, **New episodes** of series in your Stremio library (aired lately and not watched yet, or airing within two weeks), **Trending series** (our own ranking from Wikipedia and Netflix, marked when already in your library), **Spotify** (recently played, your top tracks, your playlists, new releases; OK plays it here and opens Now Playing), Moonlight games, video folders. |
+| Media tab | A hero with the focused card's art, then rows: Continue watching, **Recommended on YouTube** (your home feed; OK plays it in the YouTube TV window), Live on Twitch, **your Stremio library** (posters; OK opens the title in Stremio), **Trending films**, **New episodes** of series in your Stremio library (aired lately and not watched yet, or airing within two weeks), **Trending series** (our own ranking from Wikipedia and Netflix, marked when already in your library), **Spotify** (recently played, your top tracks, your playlists, new releases; OK plays it here and opens Now Playing), Moonlight games, video folders. Every film and series card shows its IMDb rating. |
 | Quick panel | Panel power and input, picture presets, backlight, blue-light filter, audio output + volume, sleep timer. The same component runs on the TV and the phone. |
 | Panel (MDC) | Queue with coalescing, reconnect, mock server. Auto source switching is turned off on connect. |
 | Spotify | Now Playing with art-colour blobs. Optional muted music video found with yt-dlp: never AV1, direct HTTPS stream only, since the TV can't play YouTube's HLS. Seek with left/right. "Play on this TV" (Connect transfer). Keeps the desktop app running minimised. |
@@ -106,6 +106,9 @@ The gaming laptop's HDMI goes into the panel's second input. A small **companion
   - Netflix's weekly global Top 10 (films and TV, English and non-English), matched to Cinemeta by exact title, newest first; old catalogue films are skipped.
   - Each title then comes from Cinemeta, Stremio's own database, for the poster and details: 20 per type. The hero says why it is there ("Wikipedia #12 · Netflix #1").
   - Recomputed every 12 hours and cached in `.data/trending.json`. When both sources fail, the rows show Cinemeta's `top` and say "Stremio".
+- **IMDb ratings** (`services/imdbratings.ts`): every film and series card (Continue watching on Home and Media, library, new episodes, trending) shows "★ 8.4", and the hero "IMDb 8.4".
+  - They come from IMDb's own daily dataset (`title.ratings.tsv.gz`, about 9 MB, free for personal use), downloaded once a day to `.data/imdb-ratings.tsv.gz` and searched for the ids on screen.
+  - Titles with fewer than 100 votes show none. Until the file is in (or when it can't be had), cards keep Cinemeta's rating, which most new releases lack.
 - **Resume (Continue watching):** a `stremio://` link can only open an episode's stream list. So TV OS asks Stremio's own page (over the debugging port it starts Stremio with) for its Continue watching player link. That link holds the stream you used last and where you stopped, so playback starts straight away. Without that port (Stremio started outside TV OS), it falls back to the stream list.
 
 ### Install the companion on the gaming PC

@@ -18,7 +18,7 @@
     <div class="bar"><div class="fill" style:width="{Math.round(item.progress * 100)}%"></div></div>
   </button>
   <div class="title">{item.title}</div>
-  <div class="meta">{item.meta}</div>
+  <div class="meta">{[item.meta, item.rating ? `★ ${item.rating}` : ''].filter(Boolean).join(' · ')}</div>
 </article>
 
 <style>

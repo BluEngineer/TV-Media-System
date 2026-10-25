@@ -45,7 +45,7 @@ export function heroForCw(item: ContinueItem): HeroContent {
     key: `cw:${item.id}`,
     eyebrow: 'Continue watching',
     title: item.title,
-    line: item.meta,
+    line: [item.meta, item.rating ? `IMDb ${item.rating}` : ''].filter(Boolean).join(' · '),
     primary: { label: 'Resume', action: { kind: 'launch', appId: 'stremio', action: `resume:${item.id}` } },
     secondary: { label: 'Open Stremio', action: { kind: 'launch', appId: 'stremio', action: 'open' } },
     art: item.backdrop,

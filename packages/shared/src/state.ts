@@ -238,6 +238,8 @@ export interface ContinueItem {
   poster: string | null;
   deepLink: string | null;
   videoId: string | null;
+  /** IMDb rating of the film or series ("8.4"). */
+  rating?: string | null;
 }
 
 export interface TwitchStream {

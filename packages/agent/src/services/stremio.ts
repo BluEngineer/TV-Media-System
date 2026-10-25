@@ -2,7 +2,8 @@
 // library from Stremio's API (datastore of libraryItem, authenticated with the account's
 // authKey), adds backdrops from Cinemeta (TMDB as fallback) and builds stremio:// deep links.
 // Cinemeta (Stremio's catalogue) also gives the popular films and series, and each series'
-// episodes with air dates: new episodes of library series come from there.
+// episodes with air dates: new episodes of library series come from there. Every film and
+// series card gets its IMDb rating from IMDb's own daily dataset (imdbratings.ts).
 // Verify on the real desktop app which deep links it honours (docs/VERIFY.md).
 
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ import { formatMinutesLeft, type ContinueItem, type StremioEpisode, type Stremio
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { dirs } from '../paths';
+import { ImdbRatings } from './imdbratings';
 import { trending } from './trending';
 
 const log = createLog('stremio');
@@ -148,6 +150,7 @@ export class StremioService {
   private episodes = new Map<string, { at: number; videos: CinemetaVideo[] }>();
   private popularAt = 0;
   private popularBusy = false;
+  private imdb = new ImdbRatings();
 
   constructor(private ctx: Ctx) {}
 
@@ -218,6 +221,7 @@ export class StremioService {
         s.continueWatching = items;
         s.feeds.stremioLibrary = saved;
       });
+      this.rateSoon();
       // Extras don't hold up the library, and a Cinemeta hiccup doesn't mark Stremio as broken.
       void this.refreshEpisodes(raw).catch((e) => log.debug('New episodes failed', { error: errMsg(e) }));
       void this.refreshPopular(raw).catch((e) => log.debug('Popular rows failed', { error: errMsg(e) }));
@@ -247,7 +251,15 @@ export class StremioService {
     const out: StremioItem[] = [];
     for (const [n, i] of savedLibrary(raw).entries()) {
       const poster = i.poster ? await this.ctx.art.cacheRemote(i.poster, 'posters', 342).catch(() => null) : null;
-      out.push({ id: i._id, type: i.type, title: i.name, poster, backdrop: n < 24 ? await this.backdrop(i._id, i.type) : null, year: this.years.get(i._id) ?? null });
+      out.push({
+        id: i._id,
+        type: i.type,
+        title: i.name,
+        poster,
+        backdrop: n < 24 ? await this.backdrop(i._id, i.type) : null,
+        year: this.years.get(i._id) ?? null,
+        rating: this.imdb.peek(i._id) ?? null,
+      });
     }
     return out;
   }
@@ -283,11 +295,13 @@ export class StremioService {
         upcoming,
         thumb: still,
         backdrop: await this.backdrop(item._id, 'series'),
+        rating: this.imdb.peek(item._id) ?? null,
       });
     }
     this.ctx.hub.update((s) => {
       s.feeds.stremioEpisodes = out;
     });
+    this.rateSoon();
   }
 
   /** A Media tab card from a Cinemeta entry (poster cached; backdrop for the first ones). */
@@ -299,7 +313,7 @@ export class StremioService {
       poster: m.poster ? await this.ctx.art.cacheRemote(m.poster, 'posters', 342).catch(() => null) : null,
       backdrop: n < 12 && m.background ? await this.ctx.art.cacheRemote(m.background, 'cw', 1920).catch(() => null) : null,
       year: m.releaseInfo ?? null,
-      rating: m.imdbRating || null,
+      rating: this.imdb.peek(m.id) === undefined ? m.imdbRating || null : this.imdb.peek(m.id),
       genres: (m.genres ?? []).slice(0, 3),
       inLibrary: mine.has(m.id),
       why,
@@ -322,6 +336,7 @@ export class StremioService {
         this.ctx.hub.update((s) => {
           s.feeds.stremioPopular = { movies: mark(saved.movies), series: mark(saved.series), source: saved.source };
         });
+        this.rateSoon();
         return;
       }
     }
@@ -356,11 +371,39 @@ export class StremioService {
       this.ctx.hub.update((s) => {
         s.feeds.stremioPopular = { movies, series, source };
       });
+      this.rateSoon();
       writeTrendingFile({ at: this.popularAt, movies, series, source });
       log.info(source === 'trending' ? 'Trending films and series' : 'Popular on Stremio (fallback)', { movies: movies.length, series: series.length });
     } finally {
       this.popularBusy = false;
     }
+  }
+
+  /** IMDb ratings onto every Stremio card once its row is there (the first time, after the dataset downloads). */
+  private rateSoon(): void {
+    void this.applyRatings().catch((e) => log.debug('IMDb ratings failed', { error: errMsg(e) }));
+  }
+
+  private async applyRatings(): Promise<void> {
+    const s = this.ctx.hub.s;
+    const ids = [
+      ...s.continueWatching.map((i) => i.id),
+      ...s.feeds.stremioLibrary.map((i) => i.id),
+      ...s.feeds.stremioEpisodes.map((e) => e.seriesId),
+      ...s.feeds.stremioPopular.movies.map((i) => i.id),
+      ...s.feeds.stremioPopular.series.map((i) => i.id),
+    ];
+    const ratings = await this.imdb.lookup(ids);
+    if (!ratings.size) return; // no dataset: Cinemeta's ratings stay
+    const rate = (item: { rating?: string | null }, id: string) => {
+      if (ratings.has(id)) item.rating = ratings.get(id) ?? null;
+    };
+    this.ctx.hub.update((s) => {
+      for (const i of s.continueWatching) rate(i, i.id);
+      for (const i of s.feeds.stremioLibrary) rate(i, i.id);
+      for (const e of s.feeds.stremioEpisodes) rate(e, e.seriesId);
+      for (const i of [...s.feeds.stremioPopular.movies, ...s.feeds.stremioPopular.series]) rate(i, i.id);
+    });
   }
 
   /** Opens an episode's page in Stremio (its streams). */
@@ -397,6 +440,7 @@ export class StremioService {
         poster: i.poster ?? null,
         deepLink: this.deepLink(i.type, i._id, videoId),
         videoId,
+        rating: this.imdb.peek(i._id) ?? null,
       });
     }
     return out;

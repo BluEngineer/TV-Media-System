@@ -120,6 +120,14 @@ All of it lives in one npm-workspaces monorepo at `C:\Users\Bas\Documents\CODE\T
   - **The shell part needs Stop TV → Start TV**; the agent part is live. Neither was reproduced live (the PC was idle at 05:40); typecheck and logic only.
 - `npm run check`: 61 tests.
 
+### Then: IMDb ratings on every card
+- Bas liked the ratings on some trending titles and wanted them everywhere. Cinemeta had them for only 22 of the 40 trending titles (none for most new releases), and the other rows had none.
+- `services/imdbratings.ts`: IMDb's daily `title.ratings.tsv.gz` (8.7 MB), downloaded at most once a day (a failed download waits an hour), streamed through gunzip for the wanted ids; results are cached until a newer file arrives. Fewer than 100 votes: no rating.
+- `StremioService.applyRatings()` runs after each row update (`rateSoon()`) and sets `rating` on Continue watching, library, new episodes (the series' rating) and trending items. Rows built later take known ratings straight away (`peek()`), so a refresh doesn't flicker.
+- TV: "★ 8.4" under each card (`CwCard` too, so Home's Continue watching has it), "IMDb 8.4" in the hero line.
+- Verified in a browser tab of the TV page: Continue watching 8/8, library 7/7, new episodes 1/1, trending 20/20 and 20/20 rated. The real TV page was **not** reloaded (Bas was playing Spotify from it); it shows the ratings after its next reload.
+- `npm run check`: 63 tests.
+
 ### Next steps
 1. Install the companion here for real: the one-liner from Advanced Settings → Gaming → Pair. The test pairing from this session used a scratch folder; pairing again replaces it.
 2. Add a SteamGridDB key, press Play on Cyberpunk, then check that it comes to the front over the TV and that the TV comes back when it closes.

@@ -11,8 +11,9 @@ export interface StremioItem {
   /** 16:9 background (Cinemeta), for the Media hero; only for the first items. */
   backdrop: string | null;
   year: string | null;
-  /** IMDb rating ("7.8"), genres: for the popular rows. */
+  /** IMDb rating ("7.8"; IMDb's daily dataset, Cinemeta's until that is in). */
   rating?: string | null;
+  /** Genres: for the trending rows. */
   genres?: string[];
   /** Why it is trending: "Wikipedia #3 · Netflix #1". */
   why?: string;
@@ -33,6 +34,8 @@ export interface StremioEpisode {
   /** Episode still (16:9), else the series backdrop. */
   thumb: string | null;
   backdrop: string | null;
+  /** The series' IMDb rating. */
+  rating?: string | null;
 }
 
 export interface YouTubeItem {
