@@ -22,12 +22,14 @@ function Note($text) { Write-Host "   $text" -ForegroundColor Yellow }
 
 if (-not (Test-Path (Join-Path $From 'manifest.json'))) { throw "$From is not a TV OS transport package (no manifest.json). Point -From at the unzipped folder." }
 $manifest = Get-Content (Join-Path $From 'manifest.json') -Raw | ConvertFrom-Json
+# -DataDir elsewhere (a trial run): leave a running TV OS alone, it isn't using those files.
+$live = -not $DataDir
 if (-not $DataDir) { $DataDir = if ($env:TVOS_DATA_DIR) { $env:TVOS_DATA_DIR } else { Join-Path $env:ProgramData 'TVOS' } }
 Write-Host "Importing TV OS from $($manifest.fromComputer) ($($manifest.branch) at $($manifest.commit), $($manifest.exportedAt)) into $DataDir"
 
 # ── TV OS must not run while its files change ───────────────────────────────
 try {
-  $up = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:8420/api/health').StatusCode -eq 200
+  $up = $live -and (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 'http://127.0.0.1:8420/api/health').StatusCode -eq 200
 } catch { $up = $false }
 if ($up) {
   Step 'Stopping TV OS'
@@ -40,7 +42,8 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 if (Test-Path (Join-Path $DataDir 'config.json')) {
   $keep = Join-Path $DataDir ("backups\before-import-" + (Get-Date -Format 'yyyyMMdd-HHmm'))
   New-Item -ItemType Directory -Force -Path $keep | Out-Null
-  Get-ChildItem $DataDir -File | Where-Object { $_.Extension -in '.json', '.dat' } | Copy-Item -Destination $keep
+  # Not the plain-text keys: the agent deletes that file, a copy here would outlive it.
+  Get-ChildItem $DataDir -File | Where-Object { $_.Extension -in '.json', '.dat' -and $_.Name -ne 'secrets.insecure.json' } | Copy-Item -Destination $keep
   Ok "Existing settings saved in $keep"
 }
 
