@@ -93,8 +93,6 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
     case 'pointer.move':
       trackpadMove(ctx.shell.hwnd, Number(msg.dx) * ctx.config.get().pointer.speed, Number(msg.dy) * ctx.config.get().pointer.speed);
       return;
-    case 'pointer.gyro':
-      return ctx.decor.gyro(Number(msg.x), Number(msg.y));
     case 'pointer.click':
       trackpadClick(ctx.shell.hwnd, msg.button);
       return;
@@ -178,6 +176,8 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.decor.choose(msg.sceneId);
     case 'decor.idle':
       return ctx.decor.setIdle({ enabled: msg.enabled, minutes: msg.minutes });
+    case 'decor.mute':
+      return ctx.decor.setMuted(!!msg.muted);
     case 'spotify.transfer':
       return ctx.spotify.transferHere();
     case 'spotify.play':
@@ -194,6 +194,11 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return ctx.gaming.wake();
     case 'gaming.rescan':
       return ctx.gaming.rescan();
+    case 'mirror.pair':
+      void ctx.phoneMirror.pair().catch((e) => ctx.hub.update((s) => Object.assign(s.phoneMirror, { status: 'error', message: (e as Error).message })));
+      return;
+    case 'mirror.cancel':
+      return ctx.phoneMirror.cancel();
     case 'theme.accent': {
       const hex = normalizeHex(msg.color);
       if (!hex) throw new Error('Not a colour');

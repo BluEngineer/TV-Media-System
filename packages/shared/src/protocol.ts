@@ -16,8 +16,6 @@ export type ClientMessage =
   | { t: 'remote.key'; key: RemoteKey; id?: number }
   | { t: 'remote.text'; text: string; id?: number }
   | { t: 'pointer.move'; dx: number; dy: number }
-  /** Phone tilt, -1..1 from the middle of the TV: moves the cursor over a Wallpaper Engine wallpaper (owner). */
-  | { t: 'pointer.gyro'; x: number; y: number }
   | { t: 'pointer.click'; button: 'left' | 'right' | 'middle' }
   | { t: 'pointer.scroll'; dy: number; dx?: number }
   | { t: 'app.launch'; appId: string; action?: string; id?: number }
@@ -56,6 +54,8 @@ export type ClientMessage =
   | { t: 'app.edit'; appId: string; hidden?: boolean; move?: -1 | 1; id?: number }
   | { t: 'decor.start'; sceneId?: string; id?: number }
   | { t: 'decor.stop'; id?: number }
+  /** Decor's sound off/on (Wallpaper Engine scenes); kept until changed. */
+  | { t: 'decor.mute'; muted: boolean; id?: number }
   | { t: 'decor.next'; id?: number }
   /** Pick the scene yourself (null: back to the rules); a running scene switches right away. */
   | { t: 'decor.choose'; sceneId: string | null; id?: number }
@@ -73,6 +73,9 @@ export type ClientMessage =
   | { t: 'gaming.quit'; gameId: string; id?: number }
   | { t: 'gaming.wake'; id?: number }
   | { t: 'gaming.rescan'; id?: number }
+  /** Phone mirror: show the pairing QR on the TV / stop pairing or looking for the phone. */
+  | { t: 'mirror.pair'; id?: number }
+  | { t: 'mirror.cancel'; id?: number }
   | { t: 'shell.hello'; hwnd: number | null; pid: number | null; version: string; id?: number }
   | { t: 'shell.screen'; screen: string; childWindow?: string | null }
   | { t: 'shell.heartbeat' }

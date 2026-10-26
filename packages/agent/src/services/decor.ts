@@ -139,9 +139,14 @@ export class DecorService {
     this.engine.closeNow();
   }
 
-  /** Phone tilt (-1..1): moves the cursor over the Wallpaper Engine wallpaper while one shows. */
-  gyro(x: number, y: number): void {
-    if (this.ctx.hub.s.decor.active) this.engine.pointAt(x, y);
+  /** Decor's sound off/on: kept in the decor settings, applied to Wallpaper Engine now and on every scene it opens. */
+  async setMuted(muted: boolean): Promise<void> {
+    this.ctx.decorStore.update((d) => {
+      d.muted = muted;
+    });
+    this.publish();
+    log.info(muted ? 'Decor muted' : 'Decor sound on');
+    await this.engine.setMuted(muted);
   }
 
   /** The TV reached a Wallpaper Engine wallpaper in the running scene (null: it moved on). */
@@ -251,6 +256,7 @@ export class DecorService {
     this.ctx.hub.update((s) => {
       s.decor.scenes = cfg.scenes.map((sc) => ({ id: sc.id, name: sc.name, thumb: this.sceneThumb(sc.id) }));
       s.decor.idle = { ...cfg.idle };
+      s.decor.muted = !!cfg.muted;
       s.decor.suggested = pick.sceneId ? { sceneId: pick.sceneId, sceneName, rule: pick.rule?.name ?? null, chosen: pick.chosen } : null;
       s.decor.context = { weather: c.weather, season: c.season, sun: c.sun.includes('golden') ? 'golden' : c.sun[0], holidays: c.holidays };
       // Keep a running scene's content fresh when it is edited.

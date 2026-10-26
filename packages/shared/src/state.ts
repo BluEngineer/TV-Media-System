@@ -300,6 +300,19 @@ export interface GameEntry {
   art: string | null;
 }
 
+/** Phone mirror (Home's Mirror tile): an Android phone on the TV over Wi-Fi (scrcpy, wireless debugging). */
+export interface PhoneMirrorState {
+  /** pairing: the TV shows a QR to scan; connecting: looking for the phone; running: it is on the TV; error: message says why. */
+  status: 'idle' | 'pairing' | 'connecting' | 'running' | 'error';
+  /** QR code (SVG) for the phone's Wireless debugging → Pair device with QR code. */
+  qr: string | null;
+  message: string | null;
+  /** The phone's model, once found. */
+  device: string | null;
+  /** A phone was paired before (so one that can't be found probably has Wireless debugging off). */
+  paired: boolean;
+}
+
 export interface TvState {
   panel: PanelState;
   audio: AudioState;
@@ -323,6 +336,7 @@ export interface TvState {
   gaming: GamingState;
   /** Media tab rows: Stremio library, YouTube recommendations, Spotify picks. */
   feeds: FeedsState;
+  phoneMirror: PhoneMirrorState;
 }
 
 export const DEFAULT_ACCENT = '#C6F432';
@@ -446,11 +460,13 @@ export function initialState(): TvState {
       suggested: null,
       scenes: [],
       idle: { enabled: true, minutes: 15 },
+      muted: false,
       context: null,
       skip: 0,
     },
     games: [],
     gaming: emptyGaming(),
     feeds: emptyFeeds(),
+    phoneMirror: { status: 'idle', qr: null, message: null, device: null, paired: false },
   };
 }

@@ -2,7 +2,7 @@
 // renderer is served by the agent at /tv/), plus child windows for YouTube TV,
 // the browser and web shortcuts, and the Advanced Settings window.
 
-import { app, BaseWindow, BrowserWindow, ipcMain, Menu, screen, WebContentsView, type Rectangle } from 'electron';
+import { app, BaseWindow, BrowserWindow, ipcMain, Menu, screen, shell, WebContentsView, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -428,6 +428,13 @@ function openAdmin(): void {
     webPreferences: { contextIsolation: true, sandbox: true },
   });
   admin.setAlwaysOnTop(FULLSCREEN, 'floating');
+  // Links out of Advanced Settings (Twitch's activate page, developer consoles) open in the PC's
+  // own browser, where the accounts are signed in: a bare Electron window has none of that.
+  admin.webContents.setWindowOpenHandler(({ url }) => {
+    if (!/^https?:/i.test(url) || url.startsWith(AGENT)) return { action: 'allow' };
+    void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   void admin.loadURL(`${AGENT}/admin/?token=${encodeURIComponent(readToken())}`);
   admin.on('closed', () => {
     admin = null;

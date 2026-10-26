@@ -17,6 +17,7 @@ const HWND_TOP = 0;
 const HWND_NOTOPMOST = -2;
 const SWP_NOSIZE = 0x1;
 const SWP_NOMOVE = 0x2;
+const SWP_NOZORDER = 0x4;
 const SWP_NOACTIVATE = 0x10;
 const SWP_FRAMECHANGED = 0x20;
 const SWP_SHOWWINDOW = 0x40;
@@ -219,6 +220,25 @@ export function bringToTv(hwnd: number, tvHwnd: number | null, fill: boolean): v
     w.SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
   });
   focusWindow(hwnd);
+}
+
+/**
+ * Puts a window back over the whole TV without touching focus or stacking, for apps that resize
+ * themselves (scrcpy fits its window to the phone each time the phone rotates). True when it
+ * had to.
+ */
+export function fitToTv(hwnd: number, tvHwnd: number | null): boolean {
+  const w = win();
+  if (!w || !hwnd || !tvHwnd || !w.IsWindow(hwnd) || !w.IsWindow(tvHwnd) || w.IsIconic(hwnd)) return false;
+  return physical(w, () => {
+    const tv = monitorRect(w, tvHwnd);
+    if (!tv) return false;
+    const r = rectOf(w, hwnd);
+    if (r.x === tv.x && r.y === tv.y && r.w === tv.w && r.h === tv.h) return false;
+    if (w.IsZoomed(hwnd)) w.ShowWindow(hwnd, SW_RESTORE);
+    w.SetWindowPos(hwnd, 0, tv.x, tv.y, tv.w, tv.h, SWP_NOZORDER | SWP_NOACTIVATE);
+    return true;
+  });
 }
 
 // ───── The phone's trackpad, kept on the TV ─────

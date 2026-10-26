@@ -5,6 +5,7 @@ import type { AppEntry, DecorConfig, Preset, ShellCommand } from '@tvos/shared';
 import type { DecorService } from './services/decor';
 import type { GamesService } from './services/games';
 import type { GamingService } from './services/gaming';
+import type { PhoneMirrorService } from './services/phonemirror';
 import type { YouTubeFeedService } from './services/youtubefeed';
 import type { StateHub } from './hub';
 import type { JsonStore } from './config/store';
@@ -80,4 +81,5 @@ export interface Ctx {
   games: GamesService;
   gaming: GamingService;
   youtubeFeed: YouTubeFeedService;
+  phoneMirror: PhoneMirrorService;
 }

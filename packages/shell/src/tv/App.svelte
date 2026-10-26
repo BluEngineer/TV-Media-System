@@ -14,6 +14,7 @@
   import PhotoView from './screens/PhotoView.svelte';
   import Ambient from './screens/Ambient.svelte';
   import PairOverlay from './overlays/PairOverlay.svelte';
+  import MirrorOverlay from './overlays/MirrorOverlay.svelte';
   import VirtualPanel from './overlays/VirtualPanel.svelte';
   import Splash from './overlays/Splash.svelte';
 
@@ -70,7 +71,14 @@
     pair = null;
   }
 
+  // Phone mirror: the agent shows the pairing QR, "looking for your phone" or a problem.
+  const mirrorOpen = $derived(['pairing', 'connecting', 'error'].includes($st?.phoneMirror?.status ?? 'idle'));
+
   function back(): void {
+    if (mirrorOpen) {
+      client.send({ t: 'mirror.cancel' });
+      return;
+    }
     if (pair) {
       closePair();
       return;
@@ -340,6 +348,10 @@
 
     {#if s.decor.active}
       <Ambient {s} {client} />
+    {/if}
+
+    {#if mirrorOpen}
+      <MirrorOverlay m={s.phoneMirror} {client} {notify} />
     {/if}
 
     {#if pair}

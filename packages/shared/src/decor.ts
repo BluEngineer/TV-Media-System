@@ -89,6 +89,8 @@ export interface DecorConfig {
   wallpaperEngineDir: string;
   /** The owner's own pick: plays instead of what the rules pick, until set back to automatic (null). */
   chosenSceneId?: string | null;
+  /** Decor without sound: Wallpaper Engine scenes (rain, fireplaces) are muted. */
+  muted?: boolean;
 }
 
 /** A scene resolved for playback on the TV. */
@@ -110,6 +112,8 @@ export interface DecorState {
   suggested: { sceneId: string; sceneName: string; rule: string | null; chosen: boolean } | null;
   scenes: { id: string; name: string; thumb: string | null }[];
   idle: { enabled: boolean; minutes: number };
+  /** Wallpaper Engine scenes play without sound (the phone's Mute decor). */
+  muted: boolean;
   /** Context used by the rules, for display. */
   context: { weather: WeatherKind | null; season: Season; sun: SunPhase; holidays: string[] } | null;
   /** Bumped to ask the TV to advance to the next item. */

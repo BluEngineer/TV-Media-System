@@ -3,6 +3,7 @@
 // internal apps are screens or Electron windows in the shell.
 
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_APPS, DEFAULT_HERO, type AppEntry, type AppTile } from '@tvos/shared';
 import type { Ctx } from '../ctx';
@@ -215,6 +216,7 @@ export class AppService {
             return this.resumeStremio(app, item.id, item.deepLink);
           }
         }
+        if (app.id === 'mirror') return this.launchMirror(app, action);
         if (app.id === 'moonlight' && action === 'secondary') {
           await this.ctx.panel.setInput('game');
           return;
@@ -252,7 +254,22 @@ export class AppService {
     this.ctx.tv.focusLauncher();
   }
 
-  private async launchExe(app: AppEntry): Promise<void> {
+  /** Phone mirror: "Pair a phone" shows the QR; otherwise find the phone on the Wi-Fi and start scrcpy for it. */
+  private async launchMirror(app: AppEntry, action?: string): Promise<void> {
+    if (!this.executable(app)) throw new Error('scrcpy is not installed');
+    const mirror = this.ctx.phoneMirror;
+    if (action === 'secondary') return mirror.pair();
+    if (!findWindow({ exeNames: app.processNames })) {
+      const phone = await mirror.connect();
+      if (!phone) return;
+      await this.launchExe(app, { args: mirror.scrcpyArgs(phone), logFile: mirror.logFile, onExit: (code) => mirror.ended(code) });
+    } else {
+      await this.launchExe(app);
+    }
+    if (findWindow({ exeNames: app.processNames })) mirror.shown();
+  }
+
+  private async launchExe(app: AppEntry, opts: { args?: string[]; logFile?: string; onExit?: (code: number | null) => void } = {}): Promise<void> {
     const exe = this.executable(app);
     if (!exe) throw new Error(`${app.name} is not installed (looked for ${app.command})`);
     // Already running: just bring it forward.
@@ -268,10 +285,16 @@ export class AppService {
     if (exe.startsWith('shell:')) {
       spawn('explorer.exe', [exe], { detached: true, stdio: 'ignore' }).unref();
     } else {
-      const child = spawn(exe, (app.args ?? []).map(expandEnv), { cwd: path.dirname(exe), detached: true, stdio: 'ignore', env: this.envFor(app) });
+      // Output to a file, not a pipe: the app outlives an agent restart.
+      const out = opts.logFile ? fs.openSync(opts.logFile, 'w') : 'ignore';
+      const child = spawn(exe, (opts.args ?? app.args ?? []).map(expandEnv), { cwd: path.dirname(exe), detached: true, stdio: ['ignore', out, out], env: this.envFor(app) });
+      if (typeof out === 'number') fs.closeSync(out);
       child.on('error', (e) => log.error('Launch failed', { id: app.id, error: errMsg(e) }));
       if (child.pid) this.launched.set(app.id, child.pid);
-      child.on('exit', () => this.onAppExit(app.id));
+      child.on('exit', (code) => {
+        opts.onExit?.(code);
+        this.onAppExit(app.id);
+      });
       child.unref();
     }
     await this.showWhenOpen(app);

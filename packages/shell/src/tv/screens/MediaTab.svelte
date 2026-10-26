@@ -1,8 +1,8 @@
 <script lang="ts">
   // Media: what's on and what to watch or hear next. A hero for the focused card (its art
   // behind the page, drawn by Home), then rows in Bas's order: Continue watching, YouTube
-  // recommendations, Twitch live, the Stremio library, trending films; then new episodes of your
-  // series, trending series, Spotify picks, Moonlight games and video folders. Trending is our
+  // recommendations, Twitch live, the Stremio library, trending films and series; then new
+  // episodes of your series, Spotify picks, Moonlight games and video folders. Trending is our
   // own ranking (Wikipedia's most read + Netflix's Top 10), not Stremio's "top".
   // OK plays a card; Stremio titles open their page in Stremio.
   import { onMount } from 'svelte';
@@ -222,7 +222,7 @@
       </section>
     {/if}
 
-    {#each POPULAR.filter((p) => p.key === 'movies') as p (p.key)}
+    {#each POPULAR as p (p.key)}
       {@const list = s.feeds.stremioPopular[p.key]}
       {#if list.length}
         <section>
@@ -280,37 +280,6 @@
         </div>
       </section>
     {/if}
-
-    {#each POPULAR.filter((p) => p.key === 'series') as p (p.key)}
-      {@const list = s.feeds.stremioPopular[p.key]}
-      {#if list.length}
-        <section>
-          <div class="head"><h2 class="section-title">{p.label}</h2><span>{s.feeds.stremioPopular.source === 'cinemeta' ? 'Stremio' : 'Most read on Wikipedia and watched on Netflix this week'}</span></div>
-          <div class="row">
-            {#each list as m (m.id)}
-              <MediaCard
-                id={`pop:${m.id}`}
-                group={`m-pop-${p.key}`}
-                shape="poster"
-                image={m.poster}
-                title={m.title}
-                subtitle={joined(m.year, star(m.rating))}
-                badge={m.inLibrary ? 'In library' : undefined}
-                onfocus={() =>
-                  (focused = {
-                    key: `pop:${m.id}`,
-                    eyebrow: `${p.label} · Stremio`,
-                    title: m.title,
-                    line: joined(m.year, m.genres?.join(', '), imdb(m.rating), m.why),
-                    art: m.backdrop,
-                  })}
-                onselect={() => openTitle(m.type, m.id)}
-              />
-            {/each}
-          </div>
-        </section>
-      {/if}
-    {/each}
 
     {#each sp.rows as row (row.id)}
       <section>

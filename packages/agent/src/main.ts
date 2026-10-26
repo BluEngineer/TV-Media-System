@@ -6,6 +6,7 @@ import { DEFAULT_APPS, DEFAULT_PRESETS, defaultDecor, type AppEntry, type DecorC
 import { DecorService } from './services/decor';
 import { GamesService } from './services/games';
 import { GamingService } from './services/gaming';
+import { PhoneMirrorService } from './services/phonemirror';
 import { YouTubeFeedService } from './services/youtubefeed';
 import { DEV, dirs, ensureDirs } from './paths';
 import { createLog, errMsg } from './log';
@@ -113,6 +114,7 @@ async function main(): Promise<void> {
   ctx.games = new GamesService(ctx);
   ctx.gaming = new GamingService(ctx);
   ctx.youtubeFeed = new YouTubeFeedService(ctx);
+  ctx.phoneMirror = new PhoneMirrorService(ctx);
 
   // HTTP first, so phones and the shell can connect while services warm up.
   const app = await createServer(ctx, ws);
@@ -151,6 +153,7 @@ async function main(): Promise<void> {
   await step('decor', () => ctx.decor.start());
   await step('games', () => ctx.games.start());
   await step('gaming', () => ctx.gaming.start());
+  await step('phone mirror', () => ctx.phoneMirror.start());
   await step('youtube-feed', () => ctx.youtubeFeed.start());
   await step('health', () => ctx.health.start());
   backups.ensureDaily();

@@ -10,7 +10,6 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { win, type Win32 } from '../win/ffi';
-import { moveMouseTo } from '../win/input';
 import { monitorRect, physical, rectOf, type Rect } from '../win/windows';
 
 const log = createLog('wallpaper-engine');
@@ -84,16 +83,14 @@ export class WallpaperEngineWindow {
     }
   }
 
-  /** Phone tilt (-1..1 from the middle): puts the cursor over the wallpaper there, as mouse input. Only while one shows. */
-  pointAt(nx: number, ny: number): void {
-    const w = win();
-    if (!w || !this.hwnd || !Number.isFinite(nx) || !Number.isFinite(ny) || !w.IsWindow(this.hwnd)) return;
-    const c = (v: number) => Math.max(-1, Math.min(1, v));
-    physical(w, () => {
-      const tv = this.tvRect(w);
-      if (!tv) return;
-      moveMouseTo(tv.x + tv.w / 2 + c(nx) * (tv.w / 2 - 1), tv.y + tv.h / 2 + c(ny) * (tv.h / 2 - 1));
-    });
+  /**
+   * Sound off/on, with Wallpaper Engine's own mute (it covers all its wallpapers, so the desktop's
+   * too). Only while it runs; a wallpaper it opens later gets the setting then.
+   */
+  async setMuted(muted: boolean): Promise<void> {
+    const exe = this.exe();
+    if (!exe || !(await this.running())) return;
+    await run(exe, ['-control', muted ? 'mute' : 'unmute']).catch((e) => log.warn('Wallpaper Engine mute failed', { error: errMsg(e) }));
   }
 
   /** Closes a window left over from an earlier agent run. */
@@ -152,6 +149,7 @@ export class WallpaperEngineWindow {
     this.burst();
     this.timer ??= setInterval(() => this.pin(), 250);
     await opening;
+    if (this.ctx.decorStore.get().muted) await run(exe, ['-control', 'mute']).catch(() => undefined);
     log.info('Showing Wallpaper Engine wallpaper', { project, ms: Date.now() - t0 });
   }
 
