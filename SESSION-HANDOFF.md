@@ -155,6 +155,22 @@ All of it lives in one npm-workspaces monorepo at `C:\Users\Bas\Documents\CODE\T
 - **Mute decor** in its place (phone, More → Decor): `decor.mute` → `DecorService.setMuted()` stores `muted` in `decor.json`, publishes `s.decor.muted`, and runs Wallpaper Engine's `-control mute`/`unmute` (only while it runs; it mutes all its wallpapers, the desktop's too). `open()` sends `mute` again after each scene opens. The TV page's own video wallpapers were already muted. Verified: state and storage round trip; **the sound itself not heard yet** (no scene was running when tested).
 - **The TV's vite watcher crashed** right after `tv.mjs restart` (exit 0xC0000142, a Windows process-init failure), so TV changes stopped building. Built once by hand (`npx vite build` in packages/shell); the next Start TV brings the watcher back. If TV edits don't show, check for `tv exited` in `.data/logs/dev-console.log`. The phone and admin watchers died the same way (`phone exited`, `admin exited`); the phone was built by hand too.
 
+### Then: moving to the Dell
+- Bas has the Dell OptiPlex running Windows and wants Claude there to install everything from a handoff plus a package that already carries his settings and sign-ins, with TV OS starting by itself.
+- **`scripts/export-transport.ps1`** (old PC) writes `transport/TVOS-transport-<stamp>/` and a zip of it:
+  - the code: a git bundle of all branches (`--all`), verified; it warns about uncommitted changes;
+  - settings: config, apps, decor, devices, gaming, presets, nightlight, music-videos index, phone-mirror, trending, plus `wallpapers/`, `art-cache/`, `backups/`. Caches stay behind: music videos (5.9 GB), IMDb ratings, logs, thumbnails, drops;
+  - secrets: `secrets.dat` decrypted with DPAPI (CurrentUser, base64, no entropy) to `secrets.insecure.json`; the agent already loads that file, re-encrypts it and deletes it;
+  - `%USERPROFILE%\.android\{adbkey,adbkey.pub,adb_known_hosts.pb}`, so the paired phone keeps working;
+  - `docs/NEW-MEDIA-PC.md` as `START-HERE.md`, and `manifest.json` (secret names only).
+- **`scripts/import-transport.ps1 -From <folder>`** (new PC):
+  - stops TV OS if it runs, and saves existing json/dat to `backups/before-import-<stamp>`;
+  - robocopies `data/` into `ProgramData\TVOS`, removing a `secrets.dat` that would win over the imported keys;
+  - nulls `audio.speakersetDeviceId/tvDeviceId/mirrorMuted` and `power.restoreAfterRestart`;
+  - installs the adb key, keeping the old one aside.
+- `setup-media-pc.ps1` now installs scrcpy too. `/transport/` is gitignored (plain-text keys).
+- Both scripts use the `Native {}` wrapper / robocopy because of PowerShell 5.1 (stderr from native commands is fatal under `Stop`; `Copy-Item -Recurse` nests into existing folders).
+
 ### Next steps
 1. Install the companion here for real: the one-liner from Advanced Settings → Gaming → Pair. The test pairing from this session used a scratch folder; pairing again replaces it.
 2. Add a SteamGridDB key, press Play on Cyberpunk, then check that it comes to the front over the TV and that the TV comes back when it closes.

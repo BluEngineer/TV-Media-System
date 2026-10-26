@@ -45,7 +45,7 @@ if ($RestoreShell) {
 # ── 1. Tools ────────────────────────────────────────────────────────────────
 if (-not $SkipInstall) {
   Step 'Installing tools (winget)'
-  $pkgs = @('OpenJS.NodeJS.LTS', 'Git.Git', 'shinchiro.mpv', 'Gyan.FFmpeg', 'yt-dlp.yt-dlp', 'tailscale.tailscale')
+  $pkgs = @('OpenJS.NodeJS.LTS', 'Git.Git', 'shinchiro.mpv', 'Gyan.FFmpeg', 'yt-dlp.yt-dlp', 'tailscale.tailscale', 'Genymobile.scrcpy')
   foreach ($id in $pkgs) {
     $installed = winget list --id $id --exact --accept-source-agreements 2>$null | Select-String $id
     if ($installed) { Ok "$id already installed"; continue }

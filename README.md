@@ -167,7 +167,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-media-pc.ps1 -MdcInterfac
 ```
 
 The script does the following:
-1. Installs the tools with winget: Node, Git, mpv, FFmpeg, yt-dlp, Tailscale.
+1. Installs the tools with winget: Node, Git, mpv, FFmpeg, yt-dlp, Tailscale, scrcpy.
 2. Builds everything.
 3. Turns off toasts and Game Bar, sets sleep to never, active hours to 07:00–01:00, and the taskbar to auto-hide.
 4. Gives the wired NIC 10.0.0.1/24 for MDC.
@@ -175,6 +175,17 @@ The script does the following:
 6. Runs `tailscale serve --bg 8420` for HTTPS (needed for PWA install and Share to TV).
 
 `-ShellReplacement` replaces Explorer with the launcher (undo with `-RestoreShell`). `-SkipInstall`, `-NoTweaks`, `-KeepTaskbar` and `-Windowed` are for partial runs. It ends with the steps that stay manual: auto sign-in, BIOS (Fast Boot, AC Recovery) and the panel's network settings.
+
+### Moving to a new media PC
+
+Settings, sign-ins and the code move in one package, so the new PC starts where the old one stopped:
+
+1. On the old PC: `powershell -ExecutionPolicy Bypass -File scripts\export-transport.ps1`.
+   - It writes `transport\TVOS-transport-<date>\` and a zip of it (git ignores `transport\`).
+   - Inside: the code as a git bundle; the settings, wallpapers and art; the API keys and sign-ins **decrypted** (Windows' encryption only works for that user on that PC); adb's key for Phone mirror; and the guide `START-HERE.md`.
+2. Move it on your own USB stick or network.
+3. On the new PC, follow `START-HERE.md` (also `docs/NEW-MEDIA-PC.md`). It clones the code, runs `scripts\import-transport.ps1` and then `setup-media-pc.ps1`, and lists what needs your sign-in.
+4. Delete the package everywhere once the new PC runs. The agent encrypts the keys with the new PC's key on its first start.
 
 ## Verified on the PH55 (2026-10-23)
 

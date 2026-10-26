@@ -7,3 +7,5 @@ packages/agent/bin/*.exe
 packages/watchdog/bin/*.exe
 .DS_Store
 Thumbs.db
+# Move-to-a-new-PC packages: they hold API keys in plain text (scripts/export-transport.ps1).
+/transport/
