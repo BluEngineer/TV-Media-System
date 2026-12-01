@@ -118,7 +118,7 @@ The logon task, the desktop shortcuts (Start TV, Stop TV) and the service all po
   - test-starts the new agent with `--self-test`, which loads every module including the native ones and exits without opening ports.
   
   Only a version that passed all of this is offered. A broken download is never installed.
-- **Staged rollout (Bas's call to keep):** the Dell is marked "first" (Advanced Settings → Updates, or asked by the installer). It offers each release right away. Friends' TVs offer it 24 hours after it was published. If Bas finds a problem, he pushes a fix, and friends get the fixed version instead. Pressing **Check for updates** on any TV skips the wait.
+- **No staged rollout (Bas's decision):** every TV, the Dell and every friend's, offers a release as soon as it finds it, within the hour.
 
 ### 6. Asking (TV popup)
 
@@ -170,16 +170,40 @@ The popup appears when an update is ready **and** the TV screen is in front and 
   - version, commit, build date, status, last check (or why it failed: "no internet");
   - **Check now**, **Install**, **Try again**;
   - history (from → to, OK or failed, when);
-  - the two switches "This is the first TV (gets updates right away)" and "Install by itself after 3 days".
+  - the switch "Install by itself after 3 days".
 - **Phone → More:** the version line, plus "Version 24 is ready — Install on the TV" for owners.
 - The version comes from `version.json`. The hardcoded `0.1.0` in the agent, shell and state defaults goes away. In development the version shows as "dev" plus the commit.
 
 ### 9. Working on it (Bas + Claude on the laptop)
 
-Nothing changes in the dev loop (`dev.cmd`, Start TV on the laptop). Pushing to `main` publishes: GitHub builds in roughly 10 minutes, the Dell asks within the hour, and friends a day later. A new `CLAUDE.md` in the repository records the rules for future sessions:
+Nothing changes in the dev loop (`dev.cmd`, Start TV on the laptop). Pushing to `main` publishes: GitHub builds in roughly 10 minutes, and every TV asks within the hour. A new `CLAUDE.md` in the repository records the rules for future sessions:
 - pushing `main` ships to every TV;
 - commit messages are shown to friends;
 - nothing secret goes in the repository.
+
+### 10. How a shipped TV PC behaves (added 2026-12-01)
+
+**Always awake until someone turns the TV off.**
+- On an installed TV PC, the agent keeps Windows from turning off the screen or sleeping (`SetThreadExecutionState` with `ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED`) for as long as the TV is on.
+- It lets go only when someone turns the TV off (phone, remote, schedule). "PC when TV is off = Sleep" keeps working.
+- The installer also sets "turn off display" and "sleep" to never, on mains and battery, and turns the screen saver off.
+- The "pause background videos when the screens go off" logic (`SystemService.checkScreensIdle`, made for the OLED dev laptop) only runs in development mode.
+
+**Restart buttons.**
+- Advanced Settings → Health already has **Restart PC…** (15 s countdown, with Cancel).
+- New: TV Settings and the phone's More tab (owners only) get two buttons, each asking for confirmation:
+  - **Restart TV OS** restarts only the TV software (about 20 s);
+  - **Restart PC** is a full Windows restart (about 1–2 minutes).
+
+**Windows Update.** Bas asked whether the package can switch Windows updates off. Windows resists this: on Windows Home there is no supported switch, and Microsoft turns its update service back on by itself. Two settings, chosen in Advanced Settings → Updates, with the default set by the installer:
+- **Night-time only (Claude's pick):**
+  - Windows may download updates, but never restarts on its own while TV OS runs. The installer sets the active hours to the widest range and, on Windows Pro, the "no automatic restart while signed in" policy.
+  - When Windows reports that it needs a restart, TV OS does that restart itself at night (03:00–05:00), with the same "nothing playing, TV off" rules as the weekly restart, and brings the panel back to how it was.
+  - Security fixes keep arriving, and nobody sees a restart.
+- **Off:**
+  - TV OS keeps Windows Update paused, using the same pause as Settings → Windows Update → "Pause updates", extended and renewed every week. On Windows Pro it adds the "no automatic updates" policy.
+  - Advanced Settings shows whether the pause is still in place and has a button that allows updates again, for example during a visit.
+  - Trade-off: no security fixes while it's off, and a future Windows update may change how pausing works. TV OS checks every week and shows it when the pause no longer holds.
 
 ## Moving the Dell over (once, from a USB stick)
 
@@ -192,7 +216,8 @@ Bas asked for this explicitly: his OptiPlex already runs TV OS with every tool, 
   - It installs the new layout, the task, the service, the shortcuts and the firewall rules, then starts TV OS.
   - `C:\ProgramData\TVOS` (settings, sign-ins, paired phones, decor, gaming library, art) stays as it is. The new version reads it as before.
 - **Code changes made on the Dell itself:** if the old git copy has uncommitted changes, or commits that aren't in the package, the installer says so at the end. They are kept in `C:\TVOS-old-git`, and Bas or Claude brings them to GitHub later. Nothing is lost either way.
-- It marks the Dell as the **"first" TV** (the installer asks, default yes in upgrade mode). From then on it receives every release from GitHub, right away.
+  - The history was rewritten once before the first upload, to hide Bas's email address. Commit ids therefore differ from the Dell's copy. The package carries the list of old commit ids (`scripts/pre-github-commits.txt`), so the installer can tell which of the Dell's commits are already known.
+- From then on the Dell receives every release from GitHub, like every other TV.
 - **Check:** TV OS starts, Integrations are still connected, the phone still works, and **Check for updates** in TV Settings says "up to date". The first real test is the next small push to `main`. After a week without trouble, Bas deletes `C:\TVOS-old-git`.
 
 The same upgrade mode protects a friend's TV if the installer is ever run twice.
@@ -205,11 +230,16 @@ The same upgrade mode protects a friend's TV if the installer is ever run twice.
 - Check every hour, plus a button in the settings.
 - A popup asks before updating and shows the commit messages.
 - The most reliable option: ready-made packages (approach 2).
+- No staged rollout: every TV gets every update right away ("my friends will suffer from my bugs just as much as me").
+- The OptiPlex is switched over once, with the package from a USB stick, keeping all its tools, sign-ins and settings.
+- Shipped TV PCs never turn the screen off or sleep on their own, only when someone turns the TV off.
+- Restart buttons: see section 10.
+- Public commit history uses GitHub's private address (`36230933+BluEngineer@users.noreply.github.com`) instead of Bas's email.
+- Windows Update: **open**. Night-time only (Claude's pick) or Off, see section 10.
 
 ## Claude's calls (Bas can overrule any)
 
 - Build number versions ("Version 24"), shown everywhere.
-- The Dell gets updates first; friends 24 hours later; the button skips the wait.
 - After 3 days of "Later", the update installs itself at night when the TV is off.
 - The package carries its own Node runtime; Node and Git are no longer installed on TVs.
 - Install root `C:\TVOS` with versions and a `current` link; data stays in ProgramData.
