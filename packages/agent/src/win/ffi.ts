@@ -54,6 +54,8 @@ export interface Win32 {
   CloseHandle: (h: number) => boolean;
   GetTickCount: () => number;
   SetThreadExecutionState: (flags: number) => number;
+  /** Fills SYSTEM_POWER_STATUS (12 bytes); byte 0 is 1 on mains power, 0 on battery. */
+  GetSystemPowerStatus: (status: Buffer) => boolean;
   SetDeviceGammaRamp: (hdc: number, ramp: Buffer) => boolean;
   SetSuspendState: (hibernate: number, force: number, disableWake: number) => number;
   XInputGetState: ((idx: number, state: Buffer) => number) | null;
@@ -145,6 +147,7 @@ export function win(): Win32 | null {
       CloseHandle: f(kernel32, 'bool __stdcall CloseHandle(intptr_t h)') as Win32['CloseHandle'],
       GetTickCount: f(kernel32, 'uint32 __stdcall GetTickCount()') as Win32['GetTickCount'],
       SetThreadExecutionState: f(kernel32, 'uint32 __stdcall SetThreadExecutionState(uint32 flags)') as Win32['SetThreadExecutionState'],
+      GetSystemPowerStatus: f(kernel32, 'bool __stdcall GetSystemPowerStatus(void *status)') as Win32['GetSystemPowerStatus'],
       SetDeviceGammaRamp: f(gdi32, 'bool __stdcall SetDeviceGammaRamp(intptr_t hdc, void *ramp)') as Win32['SetDeviceGammaRamp'],
       SetSuspendState: f(powrprof, 'uint8 __stdcall SetSuspendState(uint8 hibernate, uint8 force, uint8 disableWake)') as Win32['SetSuspendState'],
       XInputGetState,

@@ -13,8 +13,8 @@ const ES_SYSTEM_REQUIRED = 0x1;
 const ES_DISPLAY_REQUIRED = 0x2;
 
 export class SystemService {
-  /** Windows' screen-off time in seconds (the shorter of plugged-in and battery); 0 = never. */
-  private screenOffSec = 0;
+  /** Windows' screen-off times in seconds, plugged in and on battery; 0 = never. */
+  private screenOff = { ac: 0, dc: 0 };
   /** Last input that came through the agent (phone, remote, controller); Windows doesn't count it. */
   private lastInput = 0;
 
@@ -45,9 +45,16 @@ export class SystemService {
   private readScreenOff(): void {
     execFile('powercfg', ['/query', 'SCHEME_CURRENT', 'SUB_VIDEO', 'VIDEOIDLE'], { windowsHide: true, timeout: 10_000 }, (err, out) => {
       if (err) return;
-      const values = [...out.matchAll(/Current (?:AC|DC) Power Setting Index:\s*0x([0-9a-f]+)/gi)].map((m) => parseInt(m[1], 16)).filter((v) => v > 0);
-      this.screenOffSec = values.length ? Math.min(...values) : 0;
+      const read = (kind: string) => parseInt(new RegExp(`Current ${kind} Power Setting Index:\\s*0x([0-9a-f]+)`, 'i').exec(out)?.[1] ?? '0', 16);
+      this.screenOff = { ac: read('AC'), dc: read('DC') };
     });
+  }
+
+  /** The screen-off time Windows uses right now: the plugged-in one on mains power, else the battery one. */
+  private screenOffSec(): number {
+    const status = Buffer.alloc(12);
+    const onBattery = win()?.GetSystemPowerStatus(status) && status[0] === 0;
+    return onBattery ? this.screenOff.dc : this.screenOff.ac;
   }
 
   /**
@@ -58,7 +65,8 @@ export class SystemService {
   private checkScreensIdle(): void {
     const winIdle = idleMs();
     const idle = winIdle === null ? null : Math.min(winIdle, Date.now() - this.lastInput);
-    const screensIdle = this.screenOffSec > 0 && idle !== null && idle >= this.screenOffSec * 1000 - 5_000;
+    const offSec = this.screenOffSec();
+    const screensIdle = offSec > 0 && idle !== null && idle >= offSec * 1000 - 5_000;
     if (screensIdle === this.ctx.hub.s.system.screensIdle) return;
     log.info(screensIdle ? 'PC idle past the screen-off time: pausing background videos' : 'PC in use again');
     this.ctx.hub.update((s) => {
