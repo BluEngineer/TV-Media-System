@@ -1,0 +1,21 @@
+# Commit ids from before the history was rewritten for GitHub (2026-12-01).
+# Copies of TV OS made before then (the Dell's git copy) use these ids. The installer
+# treats a commit listed here as already on GitHub, so it only reports the Dell's own new work.
+96f6004498f6c390b083f87de3ed119b5633a376
+0e7628a95bca27e08d6debc636e4cf9ea6a17c49
+e358a60b252220ed4ac0930561e3a97f73dc3e2d
+6bd950f30a6e8dbf6ffdd920420b76fccb16f977
+d21fa1a6e3483afa3a136a85faf6cedee456bf78
+591bf1733dcdf398a60a528eea75f6e9fdc13fe3
+a157ea21a19ba90769cb10bdb546176530f2c506
+1ae81db4ec6527e06b4b3e43adba40bab6e69ec7
+9472a179ea37459114c0ce0d20a81f4c4987a97d
+1d655fd199081c3a5e09ebdf9e584ca2c646596b
+2865b637668e078460ba120f8e07668de3b77a66
+2135428b5b1150142b84965069578afa8ae9a3d1
+297830e6da9b674dd638a27342b1349f2eedf7ef
+51cc6a02b36f5ec9c7400bf1ef42e7f659b80f3a
+f4a21a96f41472dd85e2f7fdfc7ce0e55b6273b7
+24f4ccca3a1a95206b86db9c495b80f64f53c755
+f76b9856804d617fd9a17fc1bd469004626ddf64
+223f37faa45c3492a7ca3ddd761f6416f035091c
