@@ -2,15 +2,14 @@
 // sunset (suncalc) to a morning time, always easy to override: toggling off
 // while the schedule is active means "off until tomorrow".
 
-import { createRequire } from 'node:module';
+// A plain default import, so esbuild bundles it: a release package carries no node_modules for it.
+import * as SunCalc from 'suncalc';
 import { hhmm, warmthToTemp, type ColorTone } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import type { NightConfig } from '../config/schema';
 import { createLog, errMsg } from '../log';
 
 const log = createLog('night');
-// suncalc is CommonJS without detectable named exports.
-const SunCalc = createRequire(import.meta.url)('suncalc') as typeof import('suncalc');
 
 interface Window {
   start: Date;

@@ -9,3 +9,5 @@ packages/watchdog/bin/*.exe
 Thumbs.db
 # Move-to-a-new-PC packages: they hold API keys in plain text (scripts/export-transport.ps1).
 /transport/
+# Release packages made by "npm run package" (GitHub publishes them).
+/release/

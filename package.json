@@ -29,7 +29,8 @@
     "typecheck": "tsc -p packages/shared && tsc -p packages/mdc && tsc -p packages/agent && tsc -p packages/companion && tsc -p packages/watchdog && tsc -p packages/shell/tsconfig.main.json",
     "svelte-check": "svelte-check --tsconfig packages/ui/tsconfig.json && svelte-check --tsconfig packages/shell/tsconfig.json && svelte-check --tsconfig packages/phone/tsconfig.json && svelte-check --tsconfig packages/admin/tsconfig.json",
     "check": "npm run typecheck && npm run svelte-check && npm test",
-    "build:companion": "npm run build -w @tvos/companion"
+    "build:companion": "npm run build -w @tvos/companion",
+    "package": "node --import tsx scripts/release/package.ts"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

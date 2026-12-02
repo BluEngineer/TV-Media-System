@@ -4,7 +4,8 @@
 // picture preset and restores the previous one when anything is pressed. Keeps
 // Wallpaper Engine subscriptions mirrored into the wallpaper library.
 
-import { createRequire } from 'node:module';
+// A plain default import, so esbuild bundles it: a release package carries no node_modules for it.
+import * as SunCalc from 'suncalc';
 import {
   defaultDecor,
   seasonOf,
@@ -25,7 +26,6 @@ import { WallpaperEngineWindow } from './wallpaperengine';
 import { parseHHMM } from './night';
 
 const log = createLog('decor');
-const SunCalc = createRequire(import.meta.url)('suncalc') as typeof import('suncalc');
 
 export interface DecorContext {
   now: Date;
