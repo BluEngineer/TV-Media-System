@@ -2,7 +2,7 @@
 // code flow (public client, no secret): the settings show a code to enter at
 // twitch.tv/activate. Playback is the official embed player in the TV shell.
 
-import type { TwitchStream } from '@tvos/shared';
+import { featureOn, type TwitchStream } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 
@@ -138,6 +138,11 @@ export class TwitchService {
   }
 
   async refresh(): Promise<void> {
+    // Switched off in Advanced Settings → Features: don't ask Twitch anything.
+    if (!featureOn(this.ctx.config.get().features, 'twitch')) {
+      if (this.ctx.hub.s.integrations.twitchLive.length) this.ctx.hub.update((s) => void (s.integrations.twitchLive = []));
+      return;
+    }
     const status = this.ctx.hub.s.integrations.twitch;
     try {
       if (status === 'mock') {

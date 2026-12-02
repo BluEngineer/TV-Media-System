@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { TvState } from '@tvos/shared';
+  import { featureOn, type FeatureId, type TvState } from '@tvos/shared';
   import { focusable, Icon } from '@tvos/ui';
 
   interface Props {
@@ -11,13 +11,15 @@
 
   let { s, tab, ontab, onquick }: Props = $props();
 
-  const TABS = [
+  const ALL_TABS: { id: string; name: string; feature?: FeatureId }[] = [
     { id: 'home', name: 'Home' },
-    { id: 'decor', name: 'Decor' },
-    { id: 'gaming', name: 'Gaming' },
+    { id: 'decor', name: 'Decor', feature: 'decor' },
+    { id: 'gaming', name: 'Gaming', feature: 'gaming' },
     { id: 'media', name: 'Media' },
     { id: 'photos', name: 'Photos' },
   ];
+  // Tabs of features switched off in Advanced Settings → Features are left out.
+  const TABS = $derived(ALL_TABS.filter((t) => !t.feature || featureOn(s.ui.features, t.feature)));
 
   let now = $state(new Date());
   $effect(() => {

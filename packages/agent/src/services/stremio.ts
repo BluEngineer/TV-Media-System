@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { formatMinutesLeft, type ContinueItem, type StremioEpisode, type StremioItem } from '@tvos/shared';
+import { featureOn, formatMinutesLeft, type ContinueItem, type StremioEpisode, type StremioItem } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { dirs } from '../paths';
@@ -212,6 +212,15 @@ export class StremioService {
 
   async refresh(): Promise<void> {
     this.setStatus();
+    // Switched off in Advanced Settings → Features: nothing from Stremio on the TV, no requests.
+    if (!featureOn(this.ctx.config.get().features, 'stremio')) {
+      this.ctx.hub.update((s) => {
+        s.continueWatching = [];
+        s.feeds.stremioLibrary = [];
+        s.feeds.stremioEpisodes = [];
+      });
+      return;
+    }
     try {
       const status = this.ctx.hub.s.integrations.stremio;
       const raw = status === 'connected' ? await this.fetchLibrary() : [];

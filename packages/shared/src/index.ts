@@ -9,3 +9,4 @@ export * from './decor';
 export * from './gaming';
 export * from './feeds';
 export * from './update';
+export * from './features';

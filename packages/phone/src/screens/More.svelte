@@ -1,7 +1,7 @@
 <script lang="ts">
   // More: Listen on this phone, Now Playing mini controls, sleep timer, accent colour,
   // PC power, guest QR, alerts, links. Guests see listening and playback controls.
-  import { formatClock, livePosition, type TvState } from '@tvos/shared';
+  import { featureOn, formatClock, livePosition, type TvState } from '@tvos/shared';
   import { AccentPicker, Icon, type AgentClient } from '@tvos/ui';
   import { buzz } from '../lib/press';
   import { listen, setSilence, startListening, stopListening } from '../lib/listen';
@@ -252,7 +252,7 @@
     </section>
   {/if}
 
-  {#if !guest}
+  {#if !guest && featureOn(s.ui.features, 'decor')}
     <section class="card">
       <div class="h-label">Decor</div>
       {#if s.decor.active}

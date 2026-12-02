@@ -5,6 +5,7 @@ import type { DecorState } from './decor';
 import { emptyGaming, type GamingState } from './gaming';
 import { emptyFeeds, type FeedsState } from './feeds';
 import { emptyUpdate, type UpdateState } from './update';
+import { allFeatures, type Features } from './features';
 
 export type InputSource = 'media' | 'game';
 export type AudioOutput = 'speakerset' | 'tv';
@@ -190,6 +191,8 @@ export interface UiState {
   /** Full video: while the controls are hidden, Now Playing shows only the video (no text, cover or dimming). */
   musicVideoFull: boolean;
   controllerHints: boolean;
+  /** Features this TV uses (Advanced Settings → Features); switched-off ones are hidden everywhere. */
+  features: Features;
 }
 
 export interface ShellState {
@@ -437,7 +440,7 @@ export function initialState(): TvState {
       wake: { url: '', mac: null },
       screensIdle: false,
     },
-    ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', musicVideoFull: false, controllerHints: false },
+    ui: { accent: DEFAULT_ACCENT, nowPlayingAutoOpen: true, musicVideoDefault: false, musicVideoDim: 30, musicVideoArt: 'small', musicVideoFull: false, controllerHints: false, features: allFeatures() },
     shell: { connected: false, screen: 'home', lastSeen: null, childWindow: null },
     controller: { globalHome: false, connected: [] },
     apps: [],

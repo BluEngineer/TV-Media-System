@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { emptyNowPlaying, type NowPlaying, type SpotifyPick, type SpotifyPickRow } from '@tvos/shared';
+import { emptyNowPlaying, featureOn, type NowPlaying, type SpotifyPick, type SpotifyPickRow } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { DATA_DIR } from '../paths';
@@ -181,6 +181,11 @@ export class SpotifyService {
   // ───── Media tab picks ─────
 
   async refreshPicks(): Promise<void> {
+    // Switched off in Advanced Settings → Features: no Spotify rows, no requests.
+    if (!featureOn(this.ctx.config.get().features, 'spotify')) {
+      this.ctx.hub.update((s) => void (s.feeds.spotify = { ...s.feeds.spotify, rows: [] }));
+      return;
+    }
     const status = this.ctx.hub.s.integrations.spotify;
     if (status === 'mock') {
       const art = await Promise.all(MOCK_TRACKS.map((t, i) => this.ctx.art.synthImage('np-mock', `pick${i}`, t.colors, 300, 300)));
@@ -265,6 +270,7 @@ export class SpotifyService {
 
   private async keepDesktopRunning(): Promise<void> {
     if (!this.cfg().keepDesktopRunning || process.platform !== 'win32') return;
+    if (!featureOn(this.ctx.config.get().features, 'spotify')) return;
     const app = this.ctx.apps.entry('spotify');
     const exe = app ? this.ctx.apps.executable(app) : null;
     if (!exe || exe.startsWith('shell:')) return;

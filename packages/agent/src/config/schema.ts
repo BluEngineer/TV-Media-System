@@ -1,7 +1,7 @@
 // Shapes and defaults of the JSON files under the data dir (§7).
 
 import type { AudioOutput, CompanionNic, Corner, GameEdit, LaptopDisplay, NightMethod, PipSize, ScannedGame } from '@tvos/shared';
-import { DEFAULT_ACCENT } from '@tvos/shared';
+import { DEFAULT_ACCENT, allFeatures, type Features } from '@tvos/shared';
 import { DEV } from '../paths';
 
 export interface Config {
@@ -102,6 +102,8 @@ export interface Config {
     videoRoots: { name: string; path: string }[];
     slideshowSec: number;
   };
+  /** Features this TV uses; switched-off ones are hidden and their background checks stop. */
+  features: Features;
   /** Automatic updates from GitHub releases. */
   updates: {
     /** GitHub repository with the releases ("owner/name"). */
@@ -199,6 +201,7 @@ export function defaultConfig(): Config {
       ffmpeg: { path: '' },
     },
     media: { photoRoots: [], videoRoots: [], slideshowSec: 8 },
+    features: allFeatures(),
     updates: { repo: 'BluEngineer/TV-Media-System', autoInstall: true },
     gaming: { input: 'auto', wakeOnLan: true, mac: '', wakeWaitSec: 90, display: 'leave', returnOnExit: true, tvMain: true },
   };

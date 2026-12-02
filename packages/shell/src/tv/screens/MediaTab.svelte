@@ -7,7 +7,7 @@
   // OK plays a card; Stremio titles open their page in Stremio.
   import { onMount } from 'svelte';
   import { fly } from 'svelte/transition';
-  import { formatDuration, formatViews, relativeDay, type ContinueItem, type StremioEpisode, type TvState } from '@tvos/shared';
+  import { featureOn, formatDuration, formatViews, relativeDay, type ContinueItem, type StremioEpisode, type TvState } from '@tvos/shared';
   import { focusable, Icon, type AgentClient } from '@tvos/ui';
   import CwCard from '../components/CwCard.svelte';
   import MediaCard from '../components/MediaCard.svelte';
@@ -45,10 +45,17 @@
     }
   });
 
+  // Rows of features switched off in Advanced Settings → Features are left out.
+  const stremioOn = $derived(featureOn(s.ui.features, 'stremio'));
+  const youtubeOn = $derived(featureOn(s.ui.features, 'youtube'));
+  const twitchOn = $derived(featureOn(s.ui.features, 'twitch'));
+  const spotifyOn = $derived(featureOn(s.ui.features, 'spotify'));
+  const moonlightOn = $derived(featureOn(s.ui.features, 'moonlight'));
+  const cw = $derived(stremioOn ? s.continueWatching : []);
   const yt = $derived(s.feeds.youtube);
-  const lib = $derived(s.feeds.stremioLibrary);
+  const lib = $derived(stremioOn ? s.feeds.stremioLibrary : []);
   const sp = $derived(s.feeds.spotify);
-  const eps = $derived(s.feeds.stremioEpisodes);
+  const eps = $derived(stremioOn ? s.feeds.stremioEpisodes : []);
   const POPULAR = [
     { key: 'movies' as const, label: 'Trending films' },
     { key: 'series' as const, label: 'Trending series' },
@@ -61,7 +68,7 @@
       eyebrow: 'Media',
       title: s.player.active ? s.player.title || 'Playing' : 'What to watch',
       line: s.player.active ? 'Playing now' : 'Pick something below: your shows, YouTube, music and what’s live.',
-      art: s.continueWatching[0]?.backdrop ?? lib[0]?.backdrop ?? null,
+      art: cw[0]?.backdrop ?? lib[0]?.backdrop ?? null,
     },
   );
 
@@ -124,11 +131,11 @@
       </section>
     {/if}
 
-    {#if s.continueWatching.length}
+    {#if cw.length}
       <section>
         <div class="head"><h2 class="section-title">Continue watching</h2><span>Stremio</span></div>
         <div class="row">
-          {#each s.continueWatching as item (item.id)}
+          {#each cw as item (item.id)}
             <CwCard
               {item}
               group="m-cw"
@@ -140,6 +147,7 @@
       </section>
     {/if}
 
+    {#if youtubeOn}
     <section>
       <div class="head"><h2 class="section-title">Recommended on YouTube</h2>{#if yt.status === 'ok' && yt.error}<span class="warn">{yt.error}</span>{/if}</div>
       {#if yt.items.length}
@@ -177,7 +185,9 @@
         </div>
       {/if}
     </section>
+    {/if}
 
+    {#if twitchOn}
     <section>
       <h2 class="section-title">Live on Twitch</h2>
       {#if s.integrations.twitchLive.length}
@@ -201,6 +211,7 @@
         <p class="empty">{s.integrations.twitch === 'connected' ? 'Nobody you follow is live.' : 'Connect Twitch in Advanced Settings → Integrations.'}</p>
       {/if}
     </section>
+    {/if}
 
     {#if lib.length}
       <section>
@@ -222,6 +233,7 @@
       </section>
     {/if}
 
+    {#if stremioOn}
     {#each POPULAR as p (p.key)}
       {@const list = s.feeds.stremioPopular[p.key]}
       {#if list.length}
@@ -252,6 +264,7 @@
         </section>
       {/if}
     {/each}
+    {/if}
 
     {#if eps.length}
       <section>
@@ -281,6 +294,7 @@
       </section>
     {/if}
 
+    {#if spotifyOn}
     {#each sp.rows as row (row.id)}
       <section>
         <div class="head"><h2 class="section-title">{row.title}</h2><span>Spotify</span></div>
@@ -306,8 +320,9 @@
         <button class="tv-btn" use:focusable={{ group: 'm-sp-login', onSelect: openAdmin, onFocus: () => (focused = null) }} onclick={openAdmin}>Advanced settings</button>
       </div>
     {/if}
+    {/if}
 
-    {#if games}
+    {#if moonlightOn && games}
       <section>
         <h2 class="section-title">Games · Moonlight</h2>
         {#if s.games.length}

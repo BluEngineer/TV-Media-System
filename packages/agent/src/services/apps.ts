@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_APPS, DEFAULT_HERO, type AppEntry, type AppTile } from '@tvos/shared';
+import { DEFAULT_APPS, DEFAULT_HERO, appFeature, featureOn, type AppEntry, type AppTile, type Features } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 import { resolveCommand, expandEnv } from '../win/tools';
@@ -13,6 +13,15 @@ import { bringToTv, closeWindow, findWindow, focusWindow, minimizeOnTv, topLevel
 import { StremioNav } from './stremionav';
 
 const log = createLog('apps');
+
+/** Tiles on Home: not hidden by the owner, and not part of a switched-off feature. */
+export function visibleEntries(entries: AppEntry[], features: Features): AppEntry[] {
+  return entries.filter((a) => {
+    if (a.hidden) return false;
+    const f = appFeature(a.id);
+    return !f || featureOn(features, f);
+  });
+}
 
 /** Pseudo apps that can be in front but aren't tiles. */
 const PSEUDO: AppEntry[] = [
@@ -33,6 +42,17 @@ export class AppService {
     this.ctx.appsStore.on('change', () => {
       this.resolved.clear();
       this.publish();
+    });
+    // Features switched on or off in Advanced Settings: tiles and the TV/phone follow at once.
+    let features = JSON.stringify(this.ctx.config.get().features);
+    this.ctx.config.on('change', (c) => {
+      if (JSON.stringify(c.features) === features) return;
+      features = JSON.stringify(c.features);
+      this.publish();
+      // Rows of a feature switched back on come back now, not at the next scheduled refresh.
+      void this.ctx.stremio?.refresh().catch(() => undefined);
+      void this.ctx.spotify?.refreshPicks().catch(() => undefined);
+      void this.ctx.twitch?.refresh().catch(() => undefined);
     });
     this.timer = setInterval(() => this.refreshRunning(), 4000);
     this.ctx.foreground.on('change', (_w, prev) => this.onForegroundChange(prev));
@@ -140,9 +160,11 @@ export class AppService {
   }
 
   publish(): void {
-    const tiles = this.entries().filter((a) => !a.hidden).map((a) => this.tile(a));
+    const features = { ...this.ctx.config.get().features };
+    const tiles = visibleEntries(this.entries(), features).map((a) => this.tile(a));
     this.ctx.hub.update((s) => {
       s.apps = tiles;
+      s.ui.features = features;
     });
     this.refreshRunning();
   }

@@ -105,3 +105,16 @@ test('a fresh update state is off', async () => {
   assert.equal(emptyUpdate().phase, 'off');
   assert.deepEqual(initialState().update, emptyUpdate());
 });
+
+test('features: every one on unless switched off; tiles belong to their feature', async () => {
+  const { FEATURES, allFeatures, featureOn, appFeature } = await import('../src/index');
+  const ids = FEATURES.map((f) => f.id);
+  assert.equal(new Set(ids).size, ids.length, 'unique ids');
+  assert.ok(Object.values(allFeatures()).every((v) => v === true));
+  assert.equal(featureOn(undefined, 'twitch'), true);
+  assert.equal(featureOn({ ...allFeatures(), twitch: false }, 'twitch'), false);
+  assert.equal(featureOn({} as never, 'decor'), true, 'a feature missing from an older config counts as on');
+  assert.equal(appFeature('twitch'), 'twitch');
+  assert.equal(appFeature('studio'), 'decor');
+  assert.equal(appFeature('browser'), null);
+});

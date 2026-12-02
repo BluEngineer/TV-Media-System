@@ -2,7 +2,7 @@
   // TV Home (§5.2): top bar, hero for the focused tile with faded art, app row,
   // Continue watching. Other tabs: Media, Gaming, Photos, Decor.
   import { fly } from 'svelte/transition';
-  import { livePosition, type AppTile, type ContinueItem, type TvState } from '@tvos/shared';
+  import { featureOn, livePosition, type AppTile, type ContinueItem, type TvState } from '@tvos/shared';
   import { focusable, type AgentClient } from '@tvos/ui';
   import TopBar from '../components/TopBar.svelte';
   import HeroBackdrop from '../components/HeroBackdrop.svelte';
@@ -31,6 +31,13 @@
   }
 
   let { s, client, tab = $bindable(), onopen, onquick, notify }: Props = $props();
+
+  // A tab whose feature was just switched off (Advanced Settings → Features): back to Home.
+  const decorOn = $derived(featureOn(s.ui.features, 'decor'));
+  const gamingOn = $derived(featureOn(s.ui.features, 'gaming'));
+  $effect(() => {
+    if ((tab === 'decor' && !decorOn) || (tab === 'gaming' && !gamingOn)) tab = 'home';
+  });
 
   let heroSource = $state<{ kind: 'app' | 'cw'; id: string }>({ kind: 'app', id: '' });
   let gamingHero = $state<TabBackdrop>({ key: 'gaming', art: null, colors: [], tint: ['#2b3a67', '#141a2e'] });
@@ -146,7 +153,7 @@
         {/each}
       </section>
 
-      {#if s.continueWatching.length}
+      {#if s.continueWatching.length && featureOn(s.ui.features, 'stremio')}
         <section class="cw" aria-label="Continue watching">
           <div class="cw-head">
             <h2 class="section-title">Continue watching</h2>

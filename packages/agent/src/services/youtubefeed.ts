@@ -5,7 +5,7 @@
 // since 2024. Playing a video opens it in the YouTube TV window, like a dropped link.
 
 import { execFile } from 'node:child_process';
-import type { YouTubeItem } from '@tvos/shared';
+import { featureOn, type YouTubeItem } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { createLog, errMsg } from '../log';
 
@@ -66,10 +66,12 @@ export class YouTubeFeedService {
   start(): void {
     void this.refresh();
     this.timer = setInterval(() => void this.refresh(), 30 * 60_000);
-    let last = this.browser();
+    // A new browser, or YouTube switched on or off in Advanced Settings → Features.
+    const key = () => `${this.browser()}|${featureOn(this.ctx.config.get().features, 'youtube')}`;
+    let last = key();
     this.ctx.config.on('change', () => {
-      if (this.browser() === last) return;
-      last = this.browser();
+      if (key() === last) return;
+      last = key();
       void this.refresh();
     });
   }
@@ -80,7 +82,8 @@ export class YouTubeFeedService {
 
   async refresh(): Promise<void> {
     const browser = this.browser();
-    if (!browser || !(FEED_BROWSERS as readonly string[]).includes(browser)) {
+    // Off when YouTube is switched off (Advanced Settings → Features) or no browser is chosen.
+    if (!featureOn(this.ctx.config.get().features, 'youtube') || !browser || !(FEED_BROWSERS as readonly string[]).includes(browser)) {
       this.ctx.hub.update((s) => {
         s.feeds.youtube = { status: 'off', error: null, items: [], updatedAt: null };
       });

@@ -20,6 +20,7 @@
   import Remote from './sections/Remote.svelte';
   import Health from './sections/Health.svelte';
   import Updates from './sections/Updates.svelte';
+  import Features from './sections/Features.svelte';
   import Backups from './sections/Backups.svelte';
   import Logs from './sections/Logs.svelte';
 
@@ -40,6 +41,7 @@
 
   const SECTIONS = [
     { id: 'general', name: 'General' },
+    { id: 'features', name: 'Features' },
     { id: 'apps', name: 'Apps & art' },
     { id: 'gaming', name: 'Gaming' },
     { id: 'presets', name: 'Picture presets' },
@@ -177,6 +179,8 @@
         <div class="content">
           {#if section === 'general'}
             <General bind:config {s} />
+          {:else if section === 'features'}
+            <Features bind:config />
           {:else if section === 'apps'}
             <Apps {s} />
           {:else if section === 'gaming'}

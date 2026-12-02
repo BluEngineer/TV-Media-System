@@ -8,9 +8,11 @@
 import * as SunCalc from 'suncalc';
 import {
   defaultDecor,
+  featureOn,
   seasonOf,
   weatherKind,
   type DecorConfig,
+  type Features,
   type Holiday,
   type ResolvedScene,
   type Rule,
@@ -26,6 +28,11 @@ import { WallpaperEngineWindow } from './wallpaperengine';
 import { parseHHMM } from './night';
 
 const log = createLog('decor');
+
+/** Decor may start by itself on an idle TV: switched on (Features), and idle start on with a timeout. */
+export function idleStartAllowed(features: Features, idle: { enabled: boolean; minutes: number }): boolean {
+  return featureOn(features, 'decor') && idle.enabled && idle.minutes > 0;
+}
 
 export interface DecorContext {
   now: Date;
@@ -277,7 +284,7 @@ export class DecorService {
       }
       return;
     }
-    if (!idle.enabled || idle.minutes <= 0) return;
+    if (!idleStartAllowed(this.ctx.config.get().features, idle)) return;
     // On HDMI 2 the TV shows the gaming PC: nobody sees ambient mode here, and a game is no idle time.
     if (s.panel.power === 'off' || s.shell.screen !== 'home' || s.panel.input === 'game' || s.gaming.running.length) return;
     if (this.ctx.shell.pid && !s.foreground.launcher) return;
