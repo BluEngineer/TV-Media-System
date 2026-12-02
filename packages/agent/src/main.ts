@@ -44,6 +44,7 @@ import { MpvService } from './services/mpv';
 import { DropService } from './services/drop';
 import { HealthService } from './services/health';
 import { SystemService } from './services/system';
+import { UpdateService } from './services/update/service';
 
 const log = createLog('main');
 const VERSION = VERSION_INFO.label;
@@ -117,6 +118,7 @@ async function main(): Promise<void> {
   ctx.gaming = new GamingService(ctx);
   ctx.youtubeFeed = new YouTubeFeedService(ctx);
   ctx.phoneMirror = new PhoneMirrorService(ctx);
+  ctx.update = new UpdateService(ctx);
 
   // HTTP first, so phones and the shell can connect while services warm up.
   const app = await createServer(ctx, ws);
@@ -158,6 +160,7 @@ async function main(): Promise<void> {
   await step('phone mirror', () => ctx.phoneMirror.start());
   await step('youtube-feed', () => ctx.youtubeFeed.start());
   await step('health', () => ctx.health.start());
+  await step('update', () => ctx.update.start());
   backups.ensureDaily();
 
   // A stalled event loop means laggy remote input; make it visible in the logs.
@@ -176,7 +179,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     log.info('Shutting down', { signal });
     resetGamma();
-    for (const s of [ctx.panel, ctx.audio, ctx.night, ctx.foreground, ctx.controller, ctx.scheduler, ctx.weather, ctx.spotify, ctx.stremio, ctx.twitch, ctx.health, ctx.apps, ctx.decor, ctx.games, ctx.gaming, ctx.youtubeFeed]) {
+    for (const s of [ctx.panel, ctx.audio, ctx.night, ctx.foreground, ctx.controller, ctx.scheduler, ctx.weather, ctx.spotify, ctx.stremio, ctx.twitch, ctx.health, ctx.apps, ctx.decor, ctx.games, ctx.gaming, ctx.youtubeFeed, ctx.update]) {
       try {
         s.stop();
       } catch {

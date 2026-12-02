@@ -34,6 +34,7 @@ import type { MpvService } from './services/mpv';
 import type { DropService } from './services/drop';
 import type { HealthService } from './services/health';
 import type { SystemService } from './services/system';
+import type { UpdateService } from './services/update/service';
 
 export interface ShellBridge {
   connected: boolean;
@@ -82,4 +83,5 @@ export interface Ctx {
   gaming: GamingService;
   youtubeFeed: YouTubeFeedService;
   phoneMirror: PhoneMirrorService;
+  update: UpdateService;
 }

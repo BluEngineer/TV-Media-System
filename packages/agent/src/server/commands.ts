@@ -210,6 +210,20 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       });
       return;
     }
+    case 'update.check':
+      return ctx.update.check(true);
+    case 'update.install':
+      return ctx.update.install('user');
+    case 'update.later':
+      return ctx.update.later();
+    case 'update.retry':
+      return ctx.update.retry();
+    case 'update.seen':
+      return ctx.update.seen();
+    case 'system.restart':
+      if (msg.target === 'pc') return ctx.system.restart('requested from the TV or phone', 15);
+      if (msg.target === 'tvos') return ctx.system.restartTvos();
+      throw new Error('Unknown restart target (pc or tvos)');
     case 'open.url':
     case 'youtube.queue':
       return ctx.drop.link(msg.url);
