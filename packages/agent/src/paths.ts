@@ -24,6 +24,8 @@ export const dirs = {
   wallpapers: path.join(DATA_DIR, 'wallpapers'),
   musicVideos: path.join(DATA_DIR, 'music-videos'),
   mpvWatchLater: path.join(DATA_DIR, 'mpv-watch-later'),
+  /** Update bookkeeping shared with the applier and the watchdog service (pending.json, history.jsonl). */
+  update: path.join(DATA_DIR, 'update'),
   web: {
     tv: path.join(REPO_ROOT, 'packages', 'shell', 'dist', 'tv'),
     phone: path.join(REPO_ROOT, 'packages', 'phone', 'dist'),
@@ -36,7 +38,7 @@ export const dirs = {
 };
 
 export function ensureDirs(): void {
-  for (const d of [dirs.data, dirs.logs, dirs.backups, dirs.art, dirs.thumbs, dirs.drops, dirs.mpvWatchLater, dirs.wallpapers]) {
+  for (const d of [dirs.data, dirs.logs, dirs.backups, dirs.art, dirs.thumbs, dirs.drops, dirs.mpvWatchLater, dirs.wallpapers, dirs.update]) {
     fs.mkdirSync(d, { recursive: true });
   }
 }

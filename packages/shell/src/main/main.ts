@@ -12,7 +12,15 @@ const AGENT = (process.env.TVOS_AGENT_URL ?? 'http://localhost:8420').replace(/\
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const DATA_DIR = process.env.TVOS_DATA_DIR ?? (DEV ? path.join(REPO_ROOT, '.data') : path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'TVOS'));
 const TOKEN_FILE = path.join(DATA_DIR, 'shell.token');
-const VERSION = '0.1.0';
+/** Release number from the package's version.json ("dev" in a development copy). */
+const VERSION = ((): string => {
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'version.json'), 'utf8')) as { version?: unknown };
+    return Number.isInteger(v.version) ? String(v.version) : 'dev';
+  } catch {
+    return 'dev';
+  }
+})();
 
 let main: BrowserWindow | null = null;
 let admin: BrowserWindow | null = null;

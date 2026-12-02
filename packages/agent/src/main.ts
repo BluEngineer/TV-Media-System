@@ -9,6 +9,7 @@ import { GamingService } from './services/gaming';
 import { PhoneMirrorService } from './services/phonemirror';
 import { YouTubeFeedService } from './services/youtubefeed';
 import { DEV, dirs, ensureDirs } from './paths';
+import { VERSION_INFO } from './version';
 import { createLog, errMsg } from './log';
 import { JsonStore } from './config/store';
 import { Backups } from './config/backups';
@@ -44,7 +45,7 @@ import { HealthService } from './services/health';
 import { SystemService } from './services/system';
 
 const log = createLog('main');
-const VERSION = '0.1.0';
+const VERSION = VERSION_INFO.label;
 
 async function main(): Promise<void> {
   ensureDirs();

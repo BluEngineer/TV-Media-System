@@ -422,7 +422,7 @@ export function initialState(): TvState {
     foreground: { appId: 'launcher', title: '', launcher: true },
     system: {
       name: 'TV',
-      version: '0.1.0',
+      version: 'dev',
       dev: false,
       pcWhenTvOff: 'always',
       measuredWakeSec: null,

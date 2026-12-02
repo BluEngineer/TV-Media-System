@@ -47,7 +47,7 @@
   let lastActivity = $state(Date.now());
   // The mouse moved recently: show the on-screen Back button (hidden with the cursor).
   let pointerActive = $state(false);
-  let shellInfo: { hwnd: number | null; pid: number | null; version: string } = { hwnd: null, pid: null, version: '0.1.0' };
+  let shellInfo: { hwnd: number | null; pid: number | null; version: string } = { hwnd: null, pid: null, version: 'dev' };
 
   const current = $derived(stack[stack.length - 1]);
 

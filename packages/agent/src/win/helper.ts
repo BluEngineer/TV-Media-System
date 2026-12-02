@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { dirs } from '../paths';
+import { VERSION_INFO } from '../version';
 import { createLog, errMsg } from '../log';
 
 const log = createLog('helper');
@@ -15,6 +16,8 @@ const CSC = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
 export function ensureHelperBuilt(): boolean {
   if (process.platform !== 'win32') return false;
   const exe = dirs.helperExe;
+  // A release package brings the helper built on GitHub; never compile into an installed version.
+  if (VERSION_INFO.packaged) return fs.existsSync(exe);
   const srcTime = fs.existsSync(dirs.helperSrc) ? fs.statSync(dirs.helperSrc).mtimeMs : 0;
   if (fs.existsSync(exe) && fs.statSync(exe).mtimeMs >= srcTime) return true;
   if (!fs.existsSync(CSC)) {
