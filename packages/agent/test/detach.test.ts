@@ -38,7 +38,8 @@ async function killParentTree(mode: 'outside' | 'detached'): Promise<boolean> {
   });
   await sleep(500);
   spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
-  await sleep(3500);
+  // The child writes 2.5 s after it starts; slow build machines get plenty of extra time.
+  for (let i = 0; i < 16 && !fs.existsSync(marker); i++) await sleep(500);
   return fs.existsSync(marker);
 }
 

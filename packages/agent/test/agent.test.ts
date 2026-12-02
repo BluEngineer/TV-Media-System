@@ -88,8 +88,9 @@ test('night window: fixed times across midnight', () => {
 
 test('night: sunset start resolves with suncalc', () => {
   const { service } = nightCtx({ from: 'sunset', to: '07:00' });
-  const w = service.window(new Date(2026, 5, 21, 12, 0)); // Amsterdam midsummer: sunset ~22:0x
-  assert.ok(w.start.getHours() >= 21 && w.start.getHours() <= 22, `sunset was ${w.start.toTimeString()}`);
+  const w = service.window(new Date(2026, 5, 21, 12, 0)); // Amsterdam midsummer: sunset ~22:0x local = ~20:0x UTC
+  // In UTC, so the test passes on any computer's time zone (GitHub's build machines run in UTC).
+  assert.ok(w.start.getUTCHours() >= 19 && w.start.getUTCHours() <= 20, `sunset was ${w.start.toISOString()}`);
 });
 
 test('night.set only changes what was sent (warmth must not disable the schedule)', () => {
