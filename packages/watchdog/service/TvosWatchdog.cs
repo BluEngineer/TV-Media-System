@@ -61,6 +61,8 @@ namespace Tvos
             try
             {
                 if (!UserLoggedOn()) return;
+                // An update that was cut off (power cut, crash) comes before everything else.
+                if (RescueStuckUpdate()) return;
                 // Stopped on purpose with "Stop TV": stay out until "Start TV" or the next sign-in.
                 if (File.Exists(Path.Combine(dataDir, "stopped"))) return;
                 DateTime last = File.Exists(heartbeatFile) ? File.GetLastWriteTimeUtc(heartbeatFile) : DateTime.MinValue;
@@ -76,6 +78,88 @@ namespace Tvos
             {
                 Log("check failed: " + e.Message);
             }
+        }
+
+        // ── Updates (see packages/watchdog/src/apply-update.ts) ─────────────────────
+        // The applier normally settles an update within a few minutes and removes
+        // update\pending.json. If that file is still there after 10 minutes, the update was
+        // cut off half-way: if TV OS is up with its screen, it worked; otherwise this
+        // service points C:\TVOS\current back at the version that ran before and starts it.
+
+        private static string JsonString(string json, string key)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            return m.Success ? m.Groups[1].Value.Replace("\\\\", "\\").Replace("\\\"", "\"") : null;
+        }
+
+        private static int JsonInt(string json, string key)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(json, "\"" + key + "\"\\s*:\\s*(\\d+)");
+            return m.Success ? int.Parse(m.Groups[1].Value) : -1;
+        }
+
+        private static bool TvosHealthy()
+        {
+            try
+            {
+                var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("http://127.0.0.1:8420/api/health");
+                req.Timeout = 5000;
+                using (var res = req.GetResponse())
+                using (var reader = new StreamReader(res.GetResponseStream()))
+                {
+                    string body = reader.ReadToEnd();
+                    return body.Contains("\"ok\":true") && body.Contains("\"shellConnected\":true");
+                }
+            }
+            catch { return false; }
+        }
+
+        private void RunHidden(string file, string args)
+        {
+            var psi = new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true };
+            using (var p = Process.Start(psi)) { p.WaitForExit(15000); Log(file + " " + args + " -> exit " + p.ExitCode); }
+        }
+
+        private bool RescueStuckUpdate()
+        {
+            string pending = Path.Combine(dataDir, "update", "pending.json");
+            if (!File.Exists(pending)) return false;
+            double minutes = (DateTime.UtcNow - File.GetLastWriteTimeUtc(pending)).TotalMinutes;
+            if (minutes < 10) return false;
+            string json = File.ReadAllText(pending);
+            string root = JsonString(json, "root");
+            int from = JsonInt(json, "from");
+            int to = JsonInt(json, "to");
+            string history = Path.Combine(dataDir, "update", "history.jsonl");
+            long at = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+            if (root == null || from < 0 || to < 0)
+            {
+                Log("update\\pending.json is unreadable; removing it");
+                File.Delete(pending);
+                return false;
+            }
+            if (TvosHealthy())
+            {
+                Log("update to version " + to + " was left unfinished but TV OS runs fine; settling it");
+                File.AppendAllText(history, "{\"from\":" + from + ",\"to\":" + to + ",\"ok\":true,\"at\":" + at + "}" + Environment.NewLine);
+                File.Delete(pending);
+                return false;
+            }
+            Log("update to version " + to + " stuck for " + (int)minutes + " min; going back to version " + from);
+            string link = Path.Combine(root, "current");
+            string target = Path.Combine(root, "versions", from.ToString());
+            if (Directory.Exists(target))
+            {
+                RunHidden("cmd.exe", "/c rmdir \"" + link + "\"");
+                RunHidden("cmd.exe", "/c mklink /J \"" + link + "\" \"" + target + "\"");
+            }
+            else Log("version " + from + " is not on this PC any more; leaving the link alone");
+            try { File.Delete(Path.Combine(dataDir, "stopped")); } catch { }
+            File.Delete(pending);
+            File.AppendAllText(history, "{\"from\":" + from + ",\"to\":" + to + ",\"ok\":false,\"at\":" + at + ",\"error\":\"The update was cut off; the watchdog went back to version " + from + "\"}" + Environment.NewLine);
+            RunHidden("schtasks.exe", "/Run /TN \"\\TVOS\\Supervisor\"");
+            lastKick = DateTime.UtcNow;
+            return true;
         }
 
         public static void Main()
