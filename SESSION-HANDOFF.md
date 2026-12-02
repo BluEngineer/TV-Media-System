@@ -1,4 +1,4 @@
-# Session handoff (2026-10-23)
+# Session handoff (updated 2026-12-02)
 
 For the next Claude session picking up this project. Read this first, then `README.md`.
 
@@ -15,7 +15,47 @@ TV OS is a custom TV front end for a Windows media PC: a Dell OptiPlex 3060 with
 
 All of it lives in one npm-workspaces monorepo at `C:\Users\Bas\Documents\CODE\TV Media System`. Development happens on Bas's own PC (not the OptiPlex), against a built-in mock panel and sample data.
 
-## Latest session (2026-10-24): Gaming (the gaming PC on HDMI 2)
+## Latest session (2026-12-01 → 02): GitHub, release packages and automatic updates
+
+**Why:** Bas's friends get TV OS too, each with the same Samsung PH55 panel (Bas sold it to them) and a small Windows PC. Bas installs every PC in person. After that, every TV must get every update by itself: the same updates for everyone, Bas's Dell included.
+
+**Decisions Bas made:**
+- **One public repository,** https://github.com/BluEngineer/TV-Media-System, with one branch, `main`. Per-friend branches were dropped because they drift apart. Per-friend differences can come later as a settings profile.
+- **The most reliable update route:** GitHub builds and tests ready-made packages, and the TVs never build anything.
+- **Instant updates for every TV,** with no staged rollout.
+- **Hourly check,** a button in the settings, and a popup with the commit messages.
+- **The Dell switches once,** with the package from a USB stick.
+- **Shipped TVs never let the screen go off by themselves.** The old screen-off pause was only for the OLED dev laptop.
+- **Bas prepares Windows himself** (Windows Update included). The installer brings every program except Steam.
+- **The history was rewritten once, before the first push,** to GitHub's private address `36230933+BluEngineer@users.noreply.github.com`. The repo's local git config has that identity now. The old commit ids are in `scripts/pre-github-commits.txt`, so the installer recognises the Dell's old copy.
+
+**What was built** (design: `docs/superpowers/specs/2026-12-01-auto-updates-design.md`, plan: `docs/superpowers/plans/2026-12-02-auto-updates.md`, Bas's guide: `docs/INSTALL.md`, rules: `CLAUDE.md`):
+
+| Part | Files |
+|---|---|
+| Version number from `version.json` (`"dev"` without one). The helper exe is built at build time; Start/Stop TV use the package's own Node | `agent/src/version.ts`, `agent/build.mjs`, `Start TV.cmd`, `Stop TV.cmd` |
+| `agent.js --self-test`: loads koffi and sharp, checks every built file and runs `electron --version`, without ports or data | `agent/src/selftest.ts` |
+| Release package: built code + `node\node.exe` + koffi/sharp/Electron + installer + scripts, assembled **outside the repo** and self-tested there. That test caught `suncalc` being loaded with `createRequire`, so esbuild had left it out; it's now `import * as SunCalc` | `scripts/release/package.ts`, `lib.ts` |
+| GitHub Actions on `windows-latest`: `npm ci` → electron install → `npm run check` → build → package `--smoke` → `gh release create v<run_number>` | `.github/workflows/release.yml`, `.node-version` |
+| UpdateService: hourly check of `releases/latest`; commits from the compare API (falling back to `release.json`); download + sha256 → `C:\TVOS\versions\<N>` → self-test → `ready`; popup rules; Later = 20 h; 3 days → night install 03:00–05:00; "Updated" / "didn't work" cards; Health alerts from `deps-status.json`; `TVOS_FAKE_UPDATE=1` in dev shows a fake version 999 | `agent/src/services/update/{service,logic,github,prepare}.ts` |
+| Applier (detached, from the old version): `stopped` flag → junction `C:\TVOS\current` → service exe sync → firewall rule for the new node.exe → start the task → 180 s trial on `/api/health` (`ok` and `shellConnected`) → keep it, or roll back (settings from the `pre-update` backup) | `watchdog/src/apply-update.ts`, `layout.ts` |
+| Watchdog service: `update\pending.json` older than 10 min → if TV OS is healthy, settle it; otherwise relink to the old version and restart | `watchdog/service/TvosWatchdog.cs` |
+| Installer: upgrade mode (renames an old git `C:\TVOS` to `C:\TVOS-old-git` and reports its own commits), robocopy to `versions\<N>`, junction, all programs (`deps.json` → `ensure-deps.ps1`, also run after every update), TV settings for Windows, the panel port, a firewall rule by port, task, service, shortcuts, Tailscale serve. Replaces `setup-media-pc.ps1`, `install-autostart.ps1`, `install-service.ps1` and `shell-launch.vbs` | `Install TV OS.cmd`, `scripts/install.ps1`, `ensure-deps.ps1`, `deps.json`, `uninstall.ps1` |
+| Always awake: `ES_CONTINUOUS` while `panel.power !== 'off'`, outside dev; restart TV OS / PC messages | `agent/src/services/system.ts`, `server/commands.ts` |
+| UI: TV popup / installing / news overlay, TV Settings Updates + Restart rows, Advanced Settings → Updates, phone More → TV OS card | `shell/src/tv/overlays/UpdateOverlay.svelte`, `Settings.svelte`, `admin/src/sections/Updates.svelte`, `phone/src/screens/More.svelte` |
+
+**Gotchas found:**
+- Git Bash's `tar` is GNU tar and can't make zips. The code uses `C:\Windows\System32\tar.exe` (bsdtar) by its full path.
+- winget ids: `Tailscale.Tailscale` (the old script's `tailscale.tailscale` never matched with `--exact`), and `Stremio.Stremio.Beta` for Stremio 5.
+- New `.ps1` files are ASCII-only, since PowerShell 5.1 reads BOM-less scripts as ANSI. JSON written by PowerShell for Node must be UTF-8 without a BOM.
+- On a TV with nothing playing, the popup still waits for the TV window to be in front. A TV page in a dev browser counts as in front.
+
+**Still to do / not verified yet:**
+- The first real GitHub release, and the Dell switch-over from USB.
+- A real update on the Dell, and a rollback on real hardware.
+- The Spotify user-level install through a scheduled task, on a real fresh PC.
+
+## Earlier session (2026-10-24): Gaming (the gaming PC on HDMI 2)
 
 **Not committed yet.** It builds on `9472a17`. `npm run check` passes (58 tests).
 

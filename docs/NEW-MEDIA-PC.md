@@ -50,41 +50,33 @@
 - `Get-NetAdapter`: find the network port for the panel cable, and how the Dell reaches the internet. The design is the wired port for the panel and Wi-Fi for internet. If the Dell has one wired port and no Wi-Fi, **ask Bas**: he needs a USB network adapter, or the panel on the home network instead (then `mdc.host` in the config changes).
 - The panel should be the Dell's only display.
 
-### 2. Unpack and get the code
+### 2. Unpack the move package and get the release
 
-Put the unzipped package at `C:\TVOS-transport` (the folder with `manifest.json`). The code goes to `C:\TVOS`: a short path that is **not** in a OneDrive-synced folder.
+> **Since 2026-12-02 TV OS installs from a release package**, not from a git copy. See `docs/INSTALL.md`. The move package's `code\tvos.bundle` is history only.
 
-```powershell
-winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements
-winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
-$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-git clone --branch main C:\TVOS-transport\code\tvos.bundle C:\TVOS
-```
+- Put the unzipped move package at `C:\TVOS-transport` (the folder with `manifest.json`).
+- Download the latest `TVOS-<N>.zip` from https://github.com/BluEngineer/TV-Media-System/releases/latest and extract it, for example to `C:\TVOS-release`.
 
 ### 3. Import the settings (before TV OS ever starts)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File C:\TVOS\scripts\import-transport.ps1 -From C:\TVOS-transport
+powershell -ExecutionPolicy Bypass -File C:\TVOS-release\TVOS-<N>\scripts\import-transport.ps1 -From C:\TVOS-transport
 ```
 
-The script copies `data\` into `C:\ProgramData\TVOS` (where an installed TV OS keeps its data) and installs the adb key. It also clears the old PC's sound-device IDs, so the Dell detects its own.
+The script copies `data\` into `C:\ProgramData\TVOS` (where an installed TV OS keeps its data) and installs the adb key. It also clears the old PC's sound-device IDs, so the new PC detects its own.
 
-### 4. Set the PC up (elevated PowerShell)
+### 4. Install TV OS
 
-```powershell
-powershell -ExecutionPolicy Bypass -File C:\TVOS\scripts\setup-media-pc.ps1 -MdcInterface "<name of the wired port for the panel>"
-```
+Double-click `Install TV OS.cmd` in `C:\TVOS-release\TVOS-<N>` and answer Yes to the admin question.
 
 It does the following:
-- installs Node, Git, mpv, FFmpeg, yt-dlp, Tailscale and scrcpy with winget;
-- builds everything (this downloads Electron and takes a few minutes);
-- makes Windows behave like a TV: no notifications, no Game Bar, no sleep, update hours 07:00–01:00, taskbar auto-hidden;
-- gives the panel port 10.0.0.1/24 with no gateway;
-- registers autostart (the `\TVOS\Supervisor` logon task) and the `TvosWatchdog` service;
-- puts Start TV / Stop TV shortcuts on the desktop;
-- publishes HTTPS over Tailscale, if Tailscale is already signed in.
+- installs every program TV OS uses (except Steam) with winget: mpv, FFmpeg, yt-dlp, scrcpy, Tailscale, Stremio 5, Spotify, Firefox, TeamViewer, Moonlight. Node and Git are not needed, because the package brings its own Node;
+- makes Windows behave like a TV: no notifications, no Game Bar, the screen and sleep timers set to never, taskbar auto-hidden. It doesn't touch Windows Update; Bas sets that himself;
+- asks which network port the panel cable is in and gives it 10.0.0.1/24 with no gateway;
+- registers autostart (the `\TVOS\Supervisor` logon task), the `TvosWatchdog` service, the firewall rule and the Start TV / Stop TV shortcuts;
+- publishes HTTPS over Tailscale, if Tailscale is already signed in, and starts TV OS.
 
-If the panel cable isn't in yet, leave out `-MdcInterface` and run `scripts\setup-mdc-nic.ps1 -InterfaceAlias "<name>"` later. Don't use `-ShellReplacement` (no Explorer at all) unless Bas asks.
+From then on the PC updates itself from GitHub.
 
 ### 5. Apps that need Bas's sign-in
 

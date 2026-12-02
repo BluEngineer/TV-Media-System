@@ -6,7 +6,7 @@ A TV front end for the OptiPlex + Samsung PH55. It has an Electron launcher, a p
 
 Double-click **Start TV** or **Stop TV**: the shortcuts on the desktop, or `Start TV.cmd` / `Stop TV.cmd` in this folder. `scripts\make-shortcuts.ps1` (re)creates the shortcuts; the media-PC setup script runs it too.
 
-- **On the media PC** (autostart installed), Start runs the autostart task. Stop shuts everything down, and the watchdog leaves it off until the next Start or sign-in.
+- **On an installed TV** (see "Install and updates"), Start runs the autostart task. Stop shuts everything down, and the watchdog leaves it off until the next Start or sign-in.
 - **On a development PC** they run the dev setup below hidden in the background (log: `.data\logs\dev-console.log`), with the same data, so paired phones keep working.
 
 ## Run (development, no panel needed)
@@ -158,23 +158,15 @@ The Mirror tile on Home shows an Android phone on the TV with [scrcpy](https://g
 - **On the TV:** borderless and full screen on the TV display (also after rotating the phone: scrcpy resizes its window then, and the agent puts it back over the whole TV), the phone's sound through the TV, the phone kept awake. Home or closing the window ends it. scrcpy's output goes to `.data/logs/scrcpy.log`; paired phones are listed in `.data/phone-mirror.json`.
 - Code: `services/phonemirror.ts` (agent), `overlays/MirrorOverlay.svelte` (TV).
 
-## Production on the OptiPlex (M10, not done yet)
+## Install and updates
 
-From an elevated PowerShell in the project folder, signed in as the TV user:
+Every TV PC (Bas's Dell and his friends') installs from one release zip and then updates itself from GitHub. Step by step for Bas: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-```bash
-powershell -ExecutionPolicy Bypass -File scripts\setup-media-pc.ps1 -MdcInterface Ethernet
-```
-
-The script does the following:
-1. Installs the tools with winget: Node, Git, mpv, FFmpeg, yt-dlp, Tailscale, scrcpy.
-2. Builds everything.
-3. Turns off toasts and Game Bar, sets sleep to never, active hours to 07:00–01:00, and the taskbar to auto-hide.
-4. Gives the wired NIC 10.0.0.1/24 for MDC.
-5. Installs autostart + the watchdog service.
-6. Runs `tailscale serve --bg 8420` for HTTPS (needed for PWA install and Share to TV).
-
-`-ShellReplacement` replaces Explorer with the launcher (undo with `-RestoreShell`). `-SkipInstall`, `-NoTweaks`, `-KeepTaskbar` and `-Windowed` are for partial runs. It ends with the steps that stay manual: auto sign-in, BIOS (Fast Boot, AC Recovery) and the panel's network settings.
+- **Install:** download `TVOS-<N>.zip` from the [Releases page](https://github.com/BluEngineer/TV-Media-System/releases/latest), unzip it, double-click **Install TV OS.cmd**. It installs TV OS in `C:TVOS` and every program it uses except Steam, sets Windows up for a TV, the panel port, the firewall, autostart and the watchdog. On a PC that already runs TV OS it upgrades in place: settings and sign-ins stay. Windows itself (edition, Windows Update, auto sign-in) is prepared by hand.
+- **Publish:** every push to `main` is built, tested and published as release `v<N>` by `.github/workflows/release.yml`. Docs-only pushes don't make a release. The commit messages are the "what's new" on the TVs, so write them in plain language (see `CLAUDE.md`).
+- **Update:** each TV checks every hour (and on **Check for updates** in TV Settings, the phone or Advanced Settings → Updates). It downloads and test-starts the new version next to the running one, then asks on the TV with what's new. After 3 days of "Later" it installs at night while the TV is off. A version that doesn't start is switched back automatically (`packages/watchdog/src/apply-update.ts`); the watchdog service rescues an update cut off by a power cut.
+- **Package by hand:** `npm run build`, then `npm run package -- --version <N>` (output in `release/`).
+- Design: `docs/superpowers/specs/2026-12-01-auto-updates-design.md`.
 
 ### Moving to a new media PC
 
@@ -184,7 +176,7 @@ Settings, sign-ins and the code move in one package, so the new PC starts where 
    - It writes `transport\TVOS-transport-<date>\` and a zip of it (git ignores `transport\`).
    - Inside: the code as a git bundle; the settings, wallpapers and art; the API keys and sign-ins **decrypted** (Windows' encryption only works for that user on that PC); adb's key for Phone mirror; and the guide `START-HERE.md`.
 2. Move it on your own USB stick or network.
-3. On the new PC, follow `START-HERE.md` (also `docs/NEW-MEDIA-PC.md`). It clones the code, runs `scripts\import-transport.ps1` and then `setup-media-pc.ps1`, and lists what needs your sign-in.
+3. On the new PC, follow `START-HERE.md` (also `docs/NEW-MEDIA-PC.md`). It runs `scripts\import-transport.ps1`, then the release package's **Install TV OS.cmd**, and lists what needs your sign-in.
 4. Delete the package everywhere once the new PC runs. The agent encrypts the keys with the new PC's key on its first start.
 
 ## Verified on the PH55 (2026-10-23)
