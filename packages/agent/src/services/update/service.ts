@@ -2,7 +2,6 @@
 // GitHub every hour, prepares a newer release next to the running one, asks on the TV,
 // and hands the switch to the applier (packages/watchdog/src/apply-update.ts).
 
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PendingUpdate, UpdateCommit, UpdateState } from '@tvos/shared';
@@ -11,6 +10,7 @@ import { JsonStore, writeJsonAtomic } from '../../config/store';
 import { createLog, errMsg } from '../../log';
 import { DEV, REPO_ROOT, dirs } from '../../paths';
 import { INSTALL_ROOT, VERSION_INFO, type VersionInfo } from '../../version';
+import { spawnOutsideTree } from '../../win/detach';
 import { fetchCommitsBetween, fetchLatestRelease, fetchText } from './github';
 import { CHECK_EVERY_MS, FIRST_CHECK_MS, LATER_MS, isBad, nightInstallDue, readHistory, shouldPrompt } from './logic';
 import { prepareVersion } from './prepare';
@@ -105,7 +105,7 @@ export class UpdateService {
 
     this.timers.push(setTimeout(() => void this.check(false), FIRST_CHECK_MS));
     this.timers.push(setInterval(() => void this.check(false), CHECK_EVERY_MS));
-    this.timers.push(setInterval(() => this.everyMinute(), 60_000));
+    this.timers.push(setInterval(() => this.tick(), 60_000));
     this.timers.push(setInterval(() => this.reportDeps(), 3600_000));
     for (const t of this.timers) t.unref();
     this.onStateChange();
@@ -236,12 +236,35 @@ export class UpdateService {
     if (prompt !== s.update.prompt) this.set({ prompt });
   }
 
-  private everyMinute(): void {
+  /** Runs every minute: settle or unstick an update, and the night install. */
+  tick(): void {
+    this.unstickInstall();
     this.settleUnfinished();
     const s = this.ctx.hub.s.update;
     if (s.phase === 'ready' && nightInstallDue(new Date(), this.store.get().readySince, this.ctx.config.get().updates.autoInstall, this.ctx.scheduler.busyReason())) {
       void this.install('night').catch((e) => log.warn('Night install failed to start', { error: errMsg(e) }));
     }
+  }
+
+  /**
+   * Still "installing" 10 minutes later while this (old) agent runs: the applier never stopped
+   * it, so the switch never started. Offer the update again instead of showing "Updating…"
+   * forever, and remove pending.json so the watchdog doesn't act on it.
+   */
+  private unstickInstall(): void {
+    if (this.ctx.hub.s.update.phase !== 'installing') return;
+    const file = path.join(dirs.update, 'pending.json');
+    let p: PendingUpdate | null = null;
+    try {
+      p = JSON.parse(fs.readFileSync(file, 'utf8')) as PendingUpdate;
+    } catch {
+      /* gone */
+    }
+    if (p && Date.now() - p.startedAt < 10 * 60_000) return;
+    if (p && p.from === this.version.version) fs.rmSync(file, { force: true });
+    log.warn('The update did not start; offering it again', { to: p?.to });
+    this.set({ phase: 'ready', lastError: 'The update did not start. Press Install to try again.' });
+    this.onStateChange();
   }
 
   /** The applier died after a good switch: this version runs fine with its screen, so settle it. */
@@ -298,6 +321,7 @@ export class UpdateService {
 /** Starts the applier with the running version's own Node, detached, its output in the logs. */
 function spawnApplier(args: string[]): void {
   const node = path.join(REPO_ROOT, 'node', 'node.exe');
-  const out = fs.openSync(path.join(dirs.logs, 'apply-update.log'), 'a');
-  spawn(fs.existsSync(node) ? node : process.execPath, args, { cwd: REPO_ROOT, detached: true, windowsHide: true, stdio: ['ignore', out, out] }).unref();
+  // Outside the agent's process tree: the applier stops TV OS, and the supervisor's taskkill /T
+  // on the agent must not take the applier with it. It writes its own log (logs\apply-update.log).
+  spawnOutsideTree(fs.existsSync(node) ? node : process.execPath, args, REPO_ROOT);
 }

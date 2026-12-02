@@ -176,9 +176,12 @@ else {
 Step 'Firewall'
 Get-NetFirewallRule -DisplayName 'TV OS (port 8420)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 New-NetFirewallRule -DisplayName 'TV OS (port 8420)' -Direction Inbound -Protocol TCP -LocalPort 8420 -RemoteAddress LocalSubnet -Profile Any -Action Allow | Out-Null
-$ruleName = "TV OS node $N"
-Native { netsh advfirewall firewall show rule "name=$ruleName" } | Out-Null
-if ($LASTEXITCODE -ne 0) { Native { netsh advfirewall firewall add rule "name=$ruleName" dir=in action=allow "program=$verDir\node\node.exe" enable=yes profile=any } | Out-Null }
+# Node by both of its paths (this version's folder, and the current link the task starts it
+# through), so Windows never asks about the firewall after an update.
+foreach ($r in @(@("TV OS node $N", "$verDir\node\node.exe"), @('TV OS node (current)', "$link\node\node.exe"))) {
+  Native { netsh advfirewall firewall show rule "name=$($r[0])" } | Out-Null
+  if ($LASTEXITCODE -ne 0) { Native { netsh advfirewall firewall add rule "name=$($r[0])" dir=in action=allow "program=$($r[1])" enable=yes profile=any } | Out-Null }
+}
 Ok 'Port 8420 open on the home network'
 
 # -- 8. Autostart at sign-in, and the watchdog service -------------------------

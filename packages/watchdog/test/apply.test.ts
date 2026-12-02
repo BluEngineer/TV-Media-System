@@ -48,3 +48,9 @@ test('a switch that throws: back to the old one, with the reason', async () => {
   assert.deepEqual(f.calls, ['stop', 'switch:24', 'stop', 'switch:23', 'service:23', 'restore:b1', 'start', 'record:fail']);
   assert.match(r.error ?? '', /link busy/);
 });
+
+test('cleanup before the switch covers everything under the install folder (versions and the current link)', async () => {
+  const { ownedProcessPattern } = await import('../src/apply-update');
+  assert.equal(ownedProcessPattern('C:\\TVOS'), 'C:\\TVOS\\*');
+  assert.equal(ownedProcessPattern('C:\\TVOS\\'), 'C:\\TVOS\\*');
+});

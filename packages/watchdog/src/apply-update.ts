@@ -91,6 +91,11 @@ function sha256(file: string): string | null {
   }
 }
 
+/** Processes of TV OS: anything started from under the install root (versions\<N> or the current link). */
+export function ownedProcessPattern(root: string): string {
+  return `${root.replace(/[\\/]+$/, '')}\\*`;
+}
+
 function run(cmd: string, args: string[]): number {
   return spawnSync(cmd, args, { windowsHide: true, stdio: 'ignore' }).status ?? -1;
 }
@@ -103,9 +108,9 @@ export function realOps(root: string, dataDir: string, log: (line: string) => vo
       log('stopping TV OS');
       fs.writeFileSync(stopFlag, new Date().toISOString());
       for (let i = 0; i < 30 && (await health()); i++) await sleep(1000);
-      // Anything still running from the versions folders (not this applier itself).
-      const versions = path.join(root, 'versions').replace(/'/g, "''");
-      spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${versions}\\*' -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { windowsHide: true, stdio: 'ignore' });
+      // Anything of TV OS still running (not this applier itself).
+      const pattern = ownedProcessPattern(root).replace(/'/g, "''");
+      spawnSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${pattern}' -and $_.ProcessId -ne ${process.pid} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { windowsHide: true, stdio: 'ignore' });
       if (await health()) throw new Error('TV OS did not stop');
     },
     switchTo(v) {
@@ -179,7 +184,20 @@ function arg(name: string): string | null {
 async function cli(): Promise<void> {
   const root = arg('--root');
   const data = arg('--data');
-  const log = (line: string) => console.log(`${new Date().toISOString()} [apply-update] ${line}`);
+  // Started without a console of its own (outside the agent's process tree): log to a file too.
+  const logFile = data ? path.join(data, 'logs', 'apply-update.log') : null;
+  const log = (line: string) => {
+    const text = `${new Date().toISOString()} [apply-update] ${line}`;
+    console.log(text);
+    try {
+      if (logFile) {
+        fs.mkdirSync(path.dirname(logFile), { recursive: true });
+        fs.appendFileSync(logFile, text + '\n');
+      }
+    } catch {
+      /* logging must never stop an update */
+    }
+  };
   if (!root || !data) {
     log('usage: apply-update.js --root <install root> --data <data dir>');
     process.exit(2);

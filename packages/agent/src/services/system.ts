@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { TvState } from '@tvos/shared';
 import type { Ctx } from '../ctx';
 import { DEV, REPO_ROOT } from '../paths';
+import { spawnOutsideTree } from '../win/detach';
 import { win } from '../win/ffi';
 import { idleMs } from '../win/windows';
 import { createLog, errMsg } from '../log';
@@ -194,7 +195,8 @@ export class SystemService {
   /** Restarts only the TV OS software (agent, TV screen), detached so it outlives this process. */
   restartTvos(): void {
     log.warn('Restarting TV OS');
-    spawn(process.execPath, [path.join(REPO_ROOT, 'scripts', 'tv.mjs'), 'restart'], { cwd: REPO_ROOT, detached: true, windowsHide: true, stdio: 'ignore' }).unref();
+    // Outside the agent's process tree, or stopping the agent would also stop this restart.
+    spawnOutsideTree(process.execPath, [path.join(REPO_ROOT, 'scripts', 'tv.mjs'), 'restart'], REPO_ROOT);
   }
 
   cancelRestart(): void {

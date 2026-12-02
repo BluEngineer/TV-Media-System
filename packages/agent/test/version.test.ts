@@ -27,3 +27,14 @@ test('a broken version.json counts as a development copy', () => {
   fs.writeFileSync(path.join(dir, 'version.json'), '{ not json');
   assert.deepEqual(readVersion(dir), DEV);
 });
+
+test('install root: found from the version folder, also when started through the current link', { skip: process.platform !== 'win32' }, async () => {
+  const { installRootFor } = await import('../src/version');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tvos-root-'));
+  const v7 = path.join(root, 'versions', '7');
+  fs.mkdirSync(v7, { recursive: true });
+  fs.symlinkSync(v7, path.join(root, 'current'), 'junction');
+  assert.equal(installRootFor(v7, true)?.toLowerCase(), fs.realpathSync(root).toLowerCase());
+  assert.equal(installRootFor(path.join(root, 'current'), true)?.toLowerCase(), fs.realpathSync(root).toLowerCase());
+  assert.equal(installRootFor(v7, false), null);
+});

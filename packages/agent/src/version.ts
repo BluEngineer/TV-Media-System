@@ -38,6 +38,19 @@ export const VERSION_INFO: VersionInfo = readVersion(REPO_ROOT);
 
 /**
  * Where an installed TV OS lives (C:\TVOS): a package runs from <root>\versions\<N>, so two
- * folders up. Null in a development copy. Lives here, not in paths.ts, to keep imports one-way.
+ * folders up from the real folder. TV OS is started through the <root>\current link, so the
+ * link is resolved first (two folders up from "current" would be C:\). Null in a development copy.
  */
-export const INSTALL_ROOT: string | null = VERSION_INFO.packaged ? path.resolve(REPO_ROOT, '..', '..') : null;
+export function installRootFor(versionDir: string, packaged: boolean): string | null {
+  if (!packaged) return null;
+  let real = versionDir;
+  try {
+    real = fs.realpathSync(versionDir);
+  } catch {
+    /* keep the path as given */
+  }
+  return path.resolve(real, '..', '..');
+}
+
+/** Lives here, not in paths.ts, to keep imports one-way. */
+export const INSTALL_ROOT: string | null = installRootFor(REPO_ROOT, VERSION_INFO.packaged);

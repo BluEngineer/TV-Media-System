@@ -98,7 +98,8 @@ namespace Tvos
             return m.Success ? int.Parse(m.Groups[1].Value) : -1;
         }
 
-        private static bool TvosHealthy()
+        /** The running version when TV OS answers with its screen connected, else null. */
+        private static string HealthyVersion()
         {
             try
             {
@@ -108,10 +109,11 @@ namespace Tvos
                 using (var reader = new StreamReader(res.GetResponseStream()))
                 {
                     string body = reader.ReadToEnd();
-                    return body.Contains("\"ok\":true") && body.Contains("\"shellConnected\":true");
+                    if (!body.Contains("\"ok\":true") || !body.Contains("\"shellConnected\":true")) return null;
+                    return JsonString(body, "version") ?? "";
                 }
             }
-            catch { return false; }
+            catch { return null; }
         }
 
         private void RunHidden(string file, string args)
@@ -138,10 +140,18 @@ namespace Tvos
                 File.Delete(pending);
                 return false;
             }
-            if (TvosHealthy())
+            string running = HealthyVersion();
+            if (running == to.ToString())
             {
-                Log("update to version " + to + " was left unfinished but TV OS runs fine; settling it");
+                Log("update to version " + to + " was left unfinished but that version runs fine; settling it");
                 File.AppendAllText(history, "{\"from\":" + from + ",\"to\":" + to + ",\"ok\":true,\"at\":" + at + "}" + Environment.NewLine);
+                File.Delete(pending);
+                return false;
+            }
+            if (running == from.ToString())
+            {
+                // The switch never started (the applier didn't run); the agent offers the update again.
+                Log("update to version " + to + " never started; version " + from + " runs fine, leaving it");
                 File.Delete(pending);
                 return false;
             }

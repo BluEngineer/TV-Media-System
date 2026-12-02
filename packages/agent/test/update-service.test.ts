@@ -127,3 +127,21 @@ test('a program the installer could not install shows up under Health', () => {
   assert.deepEqual(raised, ['dep-spotify']);
   svc.stop();
 });
+
+test('the applier never started: after 10 minutes the TV leaves "Updating…" and offers it again', async () => {
+  const { ctx, hub } = setup();
+  const svc = new UpdateService(ctx, { version: packaged(24), installRoot: 'C:\\TVOS', applierDelayMs: 0, spawnApplier: () => undefined });
+  svc.start();
+  markReady(hub, 25);
+  await svc.install('user');
+  const file = path.join(dirs.update, 'pending.json');
+  const p = JSON.parse(fs.readFileSync(file, 'utf8'));
+  svc.tick();
+  assert.equal(hub.s.update.phase, 'installing', 'still waiting within the first minutes');
+  fs.writeFileSync(file, JSON.stringify({ ...p, startedAt: Date.now() - 11 * 60_000 }));
+  svc.tick();
+  assert.equal(hub.s.update.phase, 'ready');
+  assert.match(hub.s.update.lastError ?? '', /did not start/);
+  assert.ok(!fs.existsSync(file), 'pending.json removed, so the watchdog leaves it alone');
+  svc.stop();
+});
