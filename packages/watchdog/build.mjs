@@ -1,4 +1,4 @@
-// Builds the supervisor (esbuild) and the Windows service (csc.exe from .NET Framework).
+// Builds the supervisor and the update applier (esbuild) and the Windows service (csc.exe from .NET Framework).
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -6,15 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-await build({
-  entryPoints: [path.join(here, 'src/supervisor.ts')],
-  outfile: path.join(here, 'dist/supervisor.js'),
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node22',
-  logLevel: 'info',
-});
+for (const entry of ['supervisor', 'apply-update']) {
+  await build({
+    entryPoints: [path.join(here, 'src', `${entry}.ts`)],
+    outfile: path.join(here, 'dist', `${entry}.js`),
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node22',
+    logLevel: 'info',
+  });
+}
 
 const csc = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
 if (process.platform === 'win32' && fs.existsSync(csc)) {
