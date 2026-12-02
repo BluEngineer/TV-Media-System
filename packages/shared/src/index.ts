@@ -8,3 +8,4 @@ export * from './format';
 export * from './decor';
 export * from './gaming';
 export * from './feeds';
+export * from './update';

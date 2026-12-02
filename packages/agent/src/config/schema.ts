@@ -102,6 +102,13 @@ export interface Config {
     videoRoots: { name: string; path: string }[];
     slideshowSec: number;
   };
+  /** Automatic updates from GitHub releases. */
+  updates: {
+    /** GitHub repository with the releases ("owner/name"). */
+    repo: string;
+    /** After 3 days of "Later", install by itself at night while the TV is off. */
+    autoInstall: boolean;
+  };
   /** The gaming laptop (companion). */
   gaming: {
     /**
@@ -192,6 +199,7 @@ export function defaultConfig(): Config {
       ffmpeg: { path: '' },
     },
     media: { photoRoots: [], videoRoots: [], slideshowSec: 8 },
+    updates: { repo: 'BluEngineer/TV-Media-System', autoInstall: true },
     gaming: { input: 'auto', wakeOnLan: true, mac: '', wakeWaitSec: 90, display: 'leave', returnOnExit: true, tvMain: true },
   };
 }

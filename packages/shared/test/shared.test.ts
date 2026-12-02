@@ -84,3 +84,24 @@ test('gaming: what starts for a game (scan choice, owner edits)', async () => {
   assert.ok(allowedGameUri('steam://rungameid/1') && allowedGameUri('com.epicgames.launcher://apps/x'));
   assert.ok(!allowedGameUri('https://example.com') && !allowedGameUri('file:///C:/x.exe'));
 });
+
+test('commit message: subject, body, trailers left out', async () => {
+  const { parseCommitMessage } = await import('../src/index');
+  assert.deepEqual(parseCommitMessage('Fix sound\n\nThe TV speakers stayed muted.\n\nCo-Authored-By: Claude <x@y>'), { subject: 'Fix sound', body: 'The TV speakers stayed muted.' });
+  assert.deepEqual(parseCommitMessage('One line'), { subject: 'One line', body: '' });
+  assert.deepEqual(parseCommitMessage('Two parts\r\n\r\nFirst.\r\nSecond line.\r\n'), { subject: 'Two parts', body: 'First.\nSecond line.' });
+});
+
+test('release tags: v<number> only', async () => {
+  const { parseTag } = await import('../src/index');
+  assert.equal(parseTag('v24'), 24);
+  assert.equal(parseTag('24'), null);
+  assert.equal(parseTag('v2x'), null);
+  assert.equal(parseTag('v0'), 0);
+});
+
+test('a fresh update state is off', async () => {
+  const { emptyUpdate, initialState } = await import('../src/index');
+  assert.equal(emptyUpdate().phase, 'off');
+  assert.deepEqual(initialState().update, emptyUpdate());
+});

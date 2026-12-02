@@ -48,7 +48,7 @@ export class Backups {
       .sort((a, b) => b.at - a.at);
   }
 
-  create(label: 'daily' | 'save' | 'manual' | 'pre-restore' | 'pre-import'): BackupInfo {
+  create(label: 'daily' | 'save' | 'manual' | 'pre-restore' | 'pre-import' | 'pre-update'): BackupInfo {
     const at = Date.now();
     const stamp = new Date(at).toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const id = `${stamp}_${label}`;

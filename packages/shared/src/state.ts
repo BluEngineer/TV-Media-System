@@ -4,6 +4,7 @@
 import type { DecorState } from './decor';
 import { emptyGaming, type GamingState } from './gaming';
 import { emptyFeeds, type FeedsState } from './feeds';
+import { emptyUpdate, type UpdateState } from './update';
 
 export type InputSource = 'media' | 'game';
 export type AudioOutput = 'speakerset' | 'tv';
@@ -337,6 +338,8 @@ export interface TvState {
   /** Media tab rows: Stremio library, YouTube recommendations, Spotify picks. */
   feeds: FeedsState;
   phoneMirror: PhoneMirrorState;
+  /** Automatic updates from GitHub (version, what's new, the popup). */
+  update: UpdateState;
 }
 
 export const DEFAULT_ACCENT = '#C6F432';
@@ -468,5 +471,6 @@ export function initialState(): TvState {
     gaming: emptyGaming(),
     feeds: emptyFeeds(),
     phoneMirror: { status: 'idle', qr: null, message: null, device: null, paired: false },
+    update: emptyUpdate(),
   };
 }

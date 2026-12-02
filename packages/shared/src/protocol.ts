@@ -85,6 +85,10 @@ export type ClientMessage =
   | { t: 'shell.log'; level: 'info' | 'warn'; msg: string; data?: Record<string, unknown> }
   /** Ambient mode reached a Wallpaper Engine wallpaper (or left it: null); the agent shows it over the TV. */
   | { t: 'shell.engine'; id: string | null }
+  /** Updates (owner and TV only): check now, install the ready one, ask again tomorrow, retry a failed one, close the "Updated" card. */
+  | { t: 'update.check' | 'update.install' | 'update.later' | 'update.retry' | 'update.seen'; id?: number }
+  /** Restart the whole PC, or only the TV OS software. */
+  | { t: 'system.restart'; target: 'pc' | 'tvos'; id?: number }
   | { t: 'ping'; id?: number };
 
 /** What's playing in a shell child window (YouTube TV), read from its page. */
