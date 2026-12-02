@@ -8,8 +8,9 @@ import { GamesService } from './services/games';
 import { GamingService } from './services/gaming';
 import { PhoneMirrorService } from './services/phonemirror';
 import { YouTubeFeedService } from './services/youtubefeed';
-import { DEV, dirs, ensureDirs } from './paths';
+import { DEV, REPO_ROOT, dirs, ensureDirs } from './paths';
 import { VERSION_INFO } from './version';
+import { runSelfTest } from './selftest';
 import { createLog, errMsg } from './log';
 import { JsonStore } from './config/store';
 import { Backups } from './config/backups';
@@ -197,7 +198,15 @@ process.on('uncaughtException', (e) => {
   process.exit(1);
 });
 
-void main().catch((e) => {
-  log.error('Fatal startup error', { error: errMsg(e) });
-  process.exit(1);
-});
+if (process.argv.includes('--self-test')) {
+  // No dirs, no ports, no settings: only "can this version start?" (release packager, updater).
+  void runSelfTest(REPO_ROOT, { packaged: VERSION_INFO.packaged }).then((problems) => {
+    console.log(problems.length ? problems.join('\n') : 'self-test ok');
+    process.exit(problems.length ? 1 : 0);
+  });
+} else {
+  void main().catch((e) => {
+    log.error('Fatal startup error', { error: errMsg(e) });
+    process.exit(1);
+  });
+}
