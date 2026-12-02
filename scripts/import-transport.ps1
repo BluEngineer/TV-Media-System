@@ -79,5 +79,5 @@ if (Test-Path (Join-Path $keys 'adbkey')) {
 }
 
 Write-Host ''
-Ok 'Import done. Start TV OS (Start TV, or schtasks /Run /TN "\TVOS\Supervisor") once setup-media-pc.ps1 has run.'
+Ok 'Import done. Now run "Install TV OS.cmd" from the release package; it starts TV OS with these settings.'
 Note 'Delete the transport package (folder and zip) once everything works: it holds your keys in plain text.'

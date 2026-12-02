@@ -1,0 +1,12 @@
+[
+  { "id": "mpv", "name": "mpv (video player)", "winget": "shinchiro.mpv", "check": ["mpv.exe"] },
+  { "id": "ffmpeg", "name": "FFmpeg", "winget": "Gyan.FFmpeg", "check": ["ffmpeg.exe"] },
+  { "id": "ytdlp", "name": "yt-dlp (YouTube)", "winget": "yt-dlp.yt-dlp", "check": ["yt-dlp.exe"] },
+  { "id": "scrcpy", "name": "scrcpy (Phone mirror)", "winget": "Genymobile.scrcpy", "check": ["scrcpy.exe"] },
+  { "id": "tailscale", "name": "Tailscale", "winget": "Tailscale.Tailscale", "check": ["%ProgramFiles%\\Tailscale\\tailscale.exe"] },
+  { "id": "stremio", "name": "Stremio 5", "winget": "Stremio.Stremio.Beta", "user": true, "check": ["%LOCALAPPDATA%\\Programs\\Stremio\\stremio-shell-ng.exe", "%LOCALAPPDATA%\\Programs\\Stremio\\Stremio.exe"] },
+  { "id": "spotify", "name": "Spotify", "winget": "Spotify.Spotify", "user": true, "check": ["%APPDATA%\\Spotify\\Spotify.exe"] },
+  { "id": "firefox", "name": "Firefox (YouTube recommendations)", "winget": "Mozilla.Firefox", "check": ["%ProgramFiles%\\Mozilla Firefox\\firefox.exe"] },
+  { "id": "teamviewer", "name": "TeamViewer", "winget": "TeamViewer.TeamViewer", "check": ["%ProgramFiles%\\TeamViewer\\TeamViewer.exe", "%ProgramFiles(x86)%\\TeamViewer\\TeamViewer.exe"] },
+  { "id": "moonlight", "name": "Moonlight", "winget": "MoonlightGameStreamingProject.Moonlight", "check": ["%ProgramFiles%\\Moonlight Game Streaming\\Moonlight.exe"] }
+]
