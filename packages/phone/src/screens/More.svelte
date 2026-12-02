@@ -88,6 +88,28 @@
     else void startListening(client);
   }
 
+  // ── TV OS: version, updates, restart (owners) ──────────────────────────
+  const u = $derived(s.update);
+  const updateLine = $derived(
+    u.phase === 'off' ? 'Development copy: no updates'
+      : u.phase === 'ready' ? `Version ${u.available?.version} is ready to install`
+      : u.phase === 'downloading' || u.phase === 'preparing' ? `Getting version ${u.available?.version} ready…`
+      : u.phase === 'checking' ? 'Checking for updates…'
+      : u.phase === 'installing' ? 'Installing…'
+      : u.lastError ? `Last check failed: ${u.lastError}`
+      : 'Up to date',
+  );
+
+  async function tvos(command: { t: 'update.check' } | { t: 'update.install' } | { t: 'system.restart'; target: 'pc' | 'tvos' }, ask?: string): Promise<void> {
+    if (ask && !confirm(ask)) return;
+    buzz();
+    try {
+      await client.request(command);
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+  }
+
   async function unpair(): Promise<void> {
     // Forget this phone on the TV too; otherwise its pairing cookie would sign it straight back in.
     await client.api('/api/session', { method: 'DELETE' }).catch(() => undefined);
@@ -307,6 +329,21 @@
     {/if}
 
     {@render appCard()}
+
+    <section class="card">
+      <div class="h-label">TV OS {u.installed.version ?? ''}</div>
+      <p class="line muted small">{updateLine}</p>
+      <div class="two">
+        {#if u.phase === 'ready'}
+          <button class="pbtn primary" onclick={() => tvos({ t: 'update.install' }, `Install version ${u.available?.version} now? The TV restarts once, about a minute.`)}>Install on the TV</button>
+        {/if}
+        <button class="pbtn" disabled={u.phase === 'checking' || u.phase === 'installing' || u.phase === 'off'} onclick={() => tvos({ t: 'update.check' })}>Check for updates</button>
+      </div>
+      <div class="two">
+        <button class="pbtn" onclick={() => tvos({ t: 'system.restart', target: 'tvos' }, 'Restart TV OS? The TV screen is back in about 20 seconds.')}>Restart TV OS</button>
+        <button class="pbtn" onclick={() => tvos({ t: 'system.restart', target: 'pc' }, 'Restart the whole PC? It takes a minute or two.')}>Restart PC</button>
+      </div>
+    </section>
 
     <section class="links">
       <a class="pbtn" href="/admin/" target="_blank" rel="noopener">Advanced settings</a>

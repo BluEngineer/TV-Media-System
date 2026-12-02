@@ -17,6 +17,7 @@
   import MirrorOverlay from './overlays/MirrorOverlay.svelte';
   import VirtualPanel from './overlays/VirtualPanel.svelte';
   import Splash from './overlays/Splash.svelte';
+  import UpdateOverlay from './overlays/UpdateOverlay.svelte';
 
   type Screen =
     | { name: 'home' }
@@ -358,6 +359,10 @@
       <div bind:this={pairEl}>
         <PairOverlay {client} kind={pair} onclose={closePair} />
       </div>
+    {/if}
+
+    {#if s.update.prompt || s.update.phase === 'installing' || s.update.justUpdated || s.update.failed}
+      <UpdateOverlay u={s.update} {client} />
     {/if}
 
     {#if s.panel.mock}

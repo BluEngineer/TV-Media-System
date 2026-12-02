@@ -231,7 +231,8 @@ export class UpdateService {
     const s = this.ctx.hub.s;
     if (s.shell.connected) this.shellSince ??= Date.now();
     else this.shellSince = null;
-    const prompt = !s.update.justUpdated && !s.update.failed && shouldPrompt(s, Date.now(), this.store.get().snoozedUntil);
+    const tvInFront = s.foreground.launcher || (s.shell.connected && !this.ctx.shell?.pid);
+    const prompt = !s.update.justUpdated && !s.update.failed && shouldPrompt(s, Date.now(), this.store.get().snoozedUntil, tvInFront);
     if (prompt !== s.update.prompt) this.set({ prompt });
   }
 

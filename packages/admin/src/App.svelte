@@ -19,6 +19,7 @@
   import Media from './sections/Media.svelte';
   import Remote from './sections/Remote.svelte';
   import Health from './sections/Health.svelte';
+  import Updates from './sections/Updates.svelte';
   import Backups from './sections/Backups.svelte';
   import Logs from './sections/Logs.svelte';
 
@@ -51,6 +52,7 @@
     { id: 'media', name: 'Media (NAS)' },
     { id: 'remote', name: 'Remote & guests' },
     { id: 'health', name: 'Health & alerts' },
+    { id: 'updates', name: 'Updates' },
     { id: 'backups', name: 'Backups' },
     { id: 'logs', name: 'Logs' },
   ];
@@ -199,6 +201,8 @@
             <Remote bind:config {s} />
           {:else if section === 'health'}
             <Health {s} {dataDir} />
+          {:else if section === 'updates'}
+            <Updates bind:config {s} />
           {:else if section === 'backups'}
             <Backups onrestored={loadConfig} />
           {:else if section === 'logs'}

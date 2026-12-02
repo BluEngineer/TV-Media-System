@@ -11,11 +11,15 @@ export const AUTO_INSTALL_AFTER_MS = 3 * 24 * 3600_000;
 export const CHECK_EVERY_MS = 3600_000;
 export const FIRST_CHECK_MS = 120_000;
 
-/** The popup only appears on the TV's own screens, with nothing playing and nobody gaming. */
-export function shouldPrompt(s: TvState, now: number, snoozedUntil: number | null): boolean {
+/**
+ * The popup only appears on the TV's own screens, with nothing playing and nobody gaming.
+ * `tvInFront`: the TV window is the foreground window (a TV page without a window of its own,
+ * a development preview in a browser, counts too; see launcherInFront in server/commands.ts).
+ */
+export function shouldPrompt(s: TvState, now: number, snoozedUntil: number | null, tvInFront = s.foreground.launcher): boolean {
   if (s.update.phase !== 'ready') return false;
   if (snoozedUntil && now < snoozedUntil) return false;
-  if (!s.shell.connected || !s.foreground.launcher || s.shell.childWindow) return false;
+  if (!s.shell.connected || !tvInFront || s.shell.childWindow) return false;
   if (s.decor.active || s.shell.screen === 'nowplaying') return false;
   if (s.player.active && !s.player.paused) return false;
   if (s.gaming.running.length > 0 || s.gaming.launch) return false;

@@ -82,3 +82,10 @@ test('history: JSON lines, broken lines skipped, last 20 kept', () => {
   assert.equal(h[h.length - 1].to, 22);
   assert.deepEqual(readHistory(path.join(path.dirname(file), 'missing.jsonl')), []);
 });
+
+test('popup: a TV page without its own window (development preview) counts as in front', () => {
+  const s = idleTv();
+  s.foreground.launcher = false; // another app (or this browser) is the foreground window
+  assert.equal(shouldPrompt(s, NOW, null), false);
+  assert.equal(shouldPrompt(s, NOW, null, true), true);
+});

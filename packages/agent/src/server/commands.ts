@@ -211,13 +211,16 @@ export async function handle(ctx: Ctx, who: Principal, msg: ClientMessage): Prom
       return;
     }
     case 'update.check':
-      return ctx.update.check(true);
+      // Answers at once; the download (minutes on a slow line) shows in s.update.
+      void ctx.update.check(true);
+      return;
     case 'update.install':
       return ctx.update.install('user');
     case 'update.later':
       return ctx.update.later();
     case 'update.retry':
-      return ctx.update.retry();
+      void ctx.update.retry();
+      return;
     case 'update.seen':
       return ctx.update.seen();
     case 'system.restart':

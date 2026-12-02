@@ -57,7 +57,48 @@
     }
   }
 
-  onMount(() => () => clearTimeout(accentTimer));
+  onMount(() => () => {
+    clearTimeout(accentTimer);
+    clearTimeout(armTimer);
+  });
+
+  // ── Updates ────────────────────────────────────────────────────────────
+  const u = $derived(s.update);
+  const hhmm = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const updateLine = $derived.by(() => {
+    if (u.phase === 'off') return 'Development mode: updates are off';
+    if (u.phase === 'checking') return 'Checking for updates…';
+    if (u.phase === 'downloading') return `Downloading version ${u.available?.version}${u.progress !== null ? ` · ${Math.round(u.progress * 100)} %` : ''}`;
+    if (u.phase === 'preparing') return `Preparing version ${u.available?.version}…`;
+    if (u.phase === 'ready') return `Version ${u.available?.version} is ready to install`;
+    if (u.phase === 'installing') return 'Installing…';
+    if (u.lastError) return `Last check failed: ${u.lastError}`;
+    return `Up to date${u.lastCheck ? ` · checked ${hhmm(u.lastCheck)}` : ''}`;
+  });
+  const lastFailed = $derived([...u.history].reverse().find((h) => !h.ok) ?? null);
+
+  async function updateCmd(t: 'update.check' | 'update.install' | 'update.retry'): Promise<void> {
+    try {
+      await client.request({ t }, 120_000);
+    } catch (e) {
+      notify((e as Error).message);
+    }
+  }
+
+  // ── Restart: press twice within 4 s ────────────────────────────────────
+  let armed = $state<'tvos' | 'pc' | null>(null);
+  let armTimer: ReturnType<typeof setTimeout> | undefined;
+  function restart(target: 'tvos' | 'pc'): void {
+    if (armed !== target) {
+      armed = target;
+      clearTimeout(armTimer);
+      armTimer = setTimeout(() => (armed = null), 4000);
+      return;
+    }
+    armed = null;
+    notify(target === 'pc' ? 'Restarting the PC in 15 seconds' : 'Restarting TV OS…');
+    client.send({ t: 'system.restart', target });
+  }
 </script>
 
 <div class="settings scroller">
@@ -155,10 +196,34 @@
     </div>
 
     <div class="row">
+      <div class="k">Updates</div>
+      <div class="v col">
+        <p class="status">{updateLine}</p>
+        <div class="seg">
+          {#if u.phase === 'ready'}
+            <button class="tv-btn primary" use:focusable={{ group: 'set-update', onSelect: () => updateCmd('update.install') }}>Install version {u.available?.version}</button>
+          {/if}
+          <button class="tv-btn" disabled={u.phase === 'checking' || u.phase === 'installing'} use:focusable={{ group: 'set-update', onSelect: () => updateCmd('update.check') }}>Check for updates</button>
+          {#if lastFailed && u.phase !== 'ready'}
+            <button class="tv-btn" use:focusable={{ group: 'set-update', onSelect: () => updateCmd('update.retry') }}>Try version {lastFailed.to} again</button>
+          {/if}
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="k">Restart</div>
+      <div class="v">
+        <button class="tv-btn" use:focusable={{ group: 'set-restart', onSelect: () => restart('tvos') }}>{armed === 'tvos' ? 'Press again to restart' : 'Restart TV OS'}</button>
+        <button class="tv-btn" use:focusable={{ group: 'set-restart', onSelect: () => restart('pc') }}>{armed === 'pc' ? 'Press again to restart' : 'Restart PC'}</button>
+      </div>
+    </div>
+
+    <div class="row">
       <div class="k">About</div>
       <div class="v col">
         <p class="note">
-          TV OS {s.system.version}{s.system.dev ? ' · development mode' : ''}<br />
+          TV OS {s.system.dev ? 'development copy' : `version ${s.system.version}`}<br />
           Phone: {s.system.urls.lan ?? 'no LAN address'}{s.system.urls.tailscale ? ` · ${s.system.urls.tailscale}` : ''}
         </p>
       </div>
