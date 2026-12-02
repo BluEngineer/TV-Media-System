@@ -2,7 +2,10 @@
 
 import { execFile, spawn } from 'node:child_process';
 import os from 'node:os';
+import path from 'node:path';
+import type { TvState } from '@tvos/shared';
 import type { Ctx } from '../ctx';
+import { DEV, REPO_ROOT } from '../paths';
 import { win } from '../win/ffi';
 import { idleMs } from '../win/windows';
 import { createLog, errMsg } from '../log';
@@ -11,14 +14,35 @@ const log = createLog('system');
 
 const ES_SYSTEM_REQUIRED = 0x1;
 const ES_DISPLAY_REQUIRED = 0x2;
+const ES_CONTINUOUS = 0x80000000;
+
+/**
+ * An installed TV never lets Windows turn the screen off or sleep on its own: only turning
+ * the TV off does (then "PC when TV is off" decides). The development laptop keeps its own
+ * screen-off behaviour.
+ */
+export function awakeWanted(s: TvState, dev: boolean): boolean {
+  return !dev && s.panel.power !== 'off';
+}
 
 export class SystemService {
   /** Windows' screen-off times in seconds, plugged in and on battery; 0 = never. */
   private screenOff = { ac: 0, dc: 0 };
   /** Last input that came through the agent (phone, remote, controller); Windows doesn't count it. */
   private lastInput = 0;
+  /** What was last asked of Windows (null: nothing yet). */
+  private awake: boolean | null = null;
 
   constructor(private ctx: Ctx) {}
+
+  /** Holds (or releases) the screen and the system awake, whenever "TV on" changes. */
+  private syncAwake(): void {
+    const want = awakeWanted(this.ctx.hub.s, DEV);
+    if (want === this.awake) return;
+    this.awake = want;
+    win()?.SetThreadExecutionState(want ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED : ES_CONTINUOUS);
+    log.info(want ? 'Keeping the screen and PC awake while the TV is on' : 'TV off: Windows may turn the screen off and sleep again');
+  }
 
   /**
    * Someone used the phone, remote or controller. Counts as using the PC: resets Windows'
@@ -36,9 +60,14 @@ export class SystemService {
     this.refreshUrls();
     setInterval(() => this.refreshUrls(), 60_000).unref();
     void this.detectTailscale();
-    this.readScreenOff();
-    setInterval(() => this.readScreenOff(), 60_000).unref();
-    setInterval(() => this.checkScreensIdle(), 5_000).unref();
+    this.syncAwake();
+    this.ctx.hub.on('patch', () => this.syncAwake());
+    // Pausing background videos so the screens can go off is for the development laptop only.
+    if (DEV) {
+      this.readScreenOff();
+      setInterval(() => this.readScreenOff(), 60_000).unref();
+      setInterval(() => this.checkScreensIdle(), 5_000).unref();
+    }
   }
 
   /** Reads the power plan's "turn off the display after" (no admin needed). The media PC's setup sets it to never. */
@@ -160,6 +189,12 @@ export class SystemService {
   restart(reason: string, delaySec = 30): void {
     log.warn('Restarting PC', { reason, delaySec });
     spawn('shutdown.exe', ['/r', '/t', String(delaySec), '/c', `TV OS: ${reason}`], { detached: true, stdio: 'ignore' }).unref();
+  }
+
+  /** Restarts only the TV OS software (agent, TV screen), detached so it outlives this process. */
+  restartTvos(): void {
+    log.warn('Restarting TV OS');
+    spawn(process.execPath, [path.join(REPO_ROOT, 'scripts', 'tv.mjs'), 'restart'], { cwd: REPO_ROOT, detached: true, windowsHide: true, stdio: 'ignore' }).unref();
   }
 
   cancelRestart(): void {
