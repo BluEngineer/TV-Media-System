@@ -41,7 +41,8 @@ export class Scheduler {
     return null;
   }
 
-  private busy(): string | null {
+  /** Why a restart or an unattended update must wait now (TV on, something playing), or null. */
+  busyReason(): string | null {
     const s = this.ctx.hub.s;
     if (s.panel.power === 'on') return 'TV is on';
     if (s.player.active && !s.player.paused) return 'video playing';
@@ -69,7 +70,7 @@ export class Scheduler {
     // Due: open a 2-hour window in which we restart as soon as nothing is busy.
     const due = this.isDue(now);
     if (due) {
-      const reason = this.busy();
+      const reason = this.busyReason();
       if (reason) {
         if (!this.postponedLogged) log.info('Weekly restart postponed', { reason });
         this.postponedLogged = true;
