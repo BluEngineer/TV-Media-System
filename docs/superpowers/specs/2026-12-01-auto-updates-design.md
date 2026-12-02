@@ -1,6 +1,6 @@
 # TV OS releases, install package and automatic updates — design
 
-Date: 2026-12-01 · Status: draft for Bas's approval
+Date: 2026-12-01 · Status: approved by Bas on 2026-12-02
 
 ## Why
 
@@ -97,8 +97,14 @@ The logon task, the desktop shortcuts (Start TV, Stop TV) and the service all po
 
 1. Asks for admin rights once (UAC), then unblocks the downloaded files (otherwise Windows marks them as "from the internet").
 2. Copies the package to `C:\TVOS\versions\<N>`, makes the `current` link and copies the service exe.
-3. Installs the tools with winget: mpv, FFmpeg, yt-dlp, scrcpy, Tailscale. Node and Git are no longer needed.
-4. Applies the TV-style Windows tweaks that `setup-media-pc.ps1` does today: no toasts, no Game Bar, no sleep, update hours, taskbar auto-hide.
+3. **Installs every dependency except Steam** (Bas's decision): the programs TV OS calls and the apps its tiles open. The list lives in the package (`scripts/deps.json`) and is installed by `scripts/ensure-deps.ps1`. Anything already there is skipped.
+   - Tools: mpv, FFmpeg, yt-dlp, scrcpy (brings adb), Tailscale.
+   - Apps: Stremio 5, Spotify, Firefox (its YouTube sign-in feeds the recommendations), TeamViewer, Moonlight.
+   - Winget first. Where winget doesn't have the right version (Stremio 5), the official download.
+   - **Spotify refuses to install with admin rights.** The script installs it as the signed-in user without elevation.
+   - Not installed: Steam and Wallpaper Engine (a Steam app). Bas installs those himself where wanted. Node and Git are no longer needed, since the package has its own Node.
+   - **Every update runs `ensure-deps.ps1` too** (after the switch, in the background). So a release that needs a new program installs it on every TV by itself. A dependency that fails to install doesn't fail the update; it shows under Advanced Settings → Health.
+4. Applies the Windows settings TV OS itself needs: no toasts over video, Game Bar off (it grabs the controller's Guide button), screen and sleep timers to never, screen saver off, taskbar auto-hide. **Everything else about Windows is Bas's** (section 10).
 5. Shows the network ports by number and asks which one goes to the panel, then gives it 10.0.0.1/24. Can be skipped.
 6. Firewall: allow TV OS's ports (TCP 8420, plus the UDP port Phone mirror's network search uses) **by port, not by program**. A rule per program would ask again after every update, because each version has its own `node.exe` path.
 7. Registers the logon task and the service, makes the shortcuts, starts TV OS. At the end it prints what stays manual: auto sign-in, BIOS, router reservation, app sign-ins.
@@ -195,15 +201,7 @@ Nothing changes in the dev loop (`dev.cmd`, Start TV on the laptop). Pushing to 
   - **Restart TV OS** restarts only the TV software (about 20 s);
   - **Restart PC** is a full Windows restart (about 1–2 minutes).
 
-**Windows Update.** Bas asked whether the package can switch Windows updates off. Windows resists this: on Windows Home there is no supported switch, and Microsoft turns its update service back on by itself. Two settings, chosen in Advanced Settings → Updates, with the default set by the installer:
-- **Night-time only (Claude's pick):**
-  - Windows may download updates, but never restarts on its own while TV OS runs. The installer sets the active hours to the widest range and, on Windows Pro, the "no automatic restart while signed in" policy.
-  - When Windows reports that it needs a restart, TV OS does that restart itself at night (03:00–05:00), with the same "nothing playing, TV off" rules as the weekly restart, and brings the panel back to how it was.
-  - Security fixes keep arriving, and nobody sees a restart.
-- **Off:**
-  - TV OS keeps Windows Update paused, using the same pause as Settings → Windows Update → "Pause updates", extended and renewed every week. On Windows Pro it adds the "no automatic updates" policy.
-  - Advanced Settings shows whether the pause is still in place and has a button that allows updates again, for example during a visit.
-  - Trade-off: no security fixes while it's off, and a future Windows update may change how pausing works. TV OS checks every week and shows it when the pause no longer holds.
+**Windows itself is Bas's (decided 2026-12-02).** Bas prepares Windows on every box himself: the edition, Windows Update, the account and auto sign-in, drivers, the BIOS. TV OS never touches Windows Update, and the installer no longer sets update hours. The installer only changes the Windows settings TV OS needs to work (section 4, step 4).
 
 ## Moving the Dell over (once, from a USB stick)
 
@@ -235,7 +233,8 @@ The same upgrade mode protects a friend's TV if the installer is ever run twice.
 - Shipped TV PCs never turn the screen off or sleep on their own, only when someone turns the TV off.
 - Restart buttons: see section 10.
 - Public commit history uses GitHub's private address (`36230933+BluEngineer@users.noreply.github.com`) instead of Bas's email.
-- Windows Update: **open**. Night-time only (Claude's pick) or Off, see section 10.
+- Bas sets up Windows itself on each box, Windows Update included. The installer installs TV OS and **all its dependencies except Steam**, and every update keeps them complete.
+- Design approved ("let's build", 2026-12-02).
 
 ## Claude's calls (Bas can overrule any)
 
