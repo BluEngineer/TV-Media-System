@@ -1,0 +1,64 @@
+# Every push to main becomes a release that all TVs install (docs/INSTALL.md):
+# build on a clean Windows machine, run every check, package, self-test and smoke-test the
+# package, then publish it as GitHub release v<run number>. If any step fails, nothing is
+# published and no TV sees it. Docs-only pushes don't make a release; "[skip ci]" in a
+# commit message skips one on purpose.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Download Electron
+        run: node node_modules/electron/install.js
+
+      - name: Checks (types, Svelte, tests)
+        run: npm run check
+
+      - name: Build
+        run: npm run build
+
+      - name: Package, self-test and smoke-test
+        run: npm run package -- --version ${{ github.run_number }} --smoke
+
+      - name: Publish release v${{ github.run_number }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" \
+            release/TVOS-${{ github.run_number }}.zip \
+            release/TVOS-${{ github.run_number }}.zip.sha256 \
+            release/release.json \
+            --title "Version ${{ github.run_number }}" \
+            --notes-file release/notes.md \
+            --target "${{ github.sha }}"
